@@ -66,6 +66,8 @@ $table->currentTenant();       // nullable, nullOnDelete (for landing preference
 ### Common Pitfalls
 
 - **Tenant 404s stay uniform.** Missing context and non-membership both return a plain 404 so tenants can't be enumerated. Never redirect them or give them their own page, and keep error pages tenant-agnostic.
+- **Throttle tenant routes when tenant keys are private.** An existing tenant takes slightly longer to refuse than an unknown one (the membership check runs), so response timing can reveal which keys exist. Add `throttle` to tenant route groups, or use UUID/ULID route keys.
+- **Header-resolved responses are per tenant.** With `HeaderTenantResolver`, send `Cache-Control: private`/`no-store`, or `Vary` on the tenant header if they must be cached publicly. Keep the proxy dropping underscore header names (nginx `underscores_in_headers off`): PHP treats `X_Tenant` as `X-Tenant`, but `Vary: X-Tenant` does not cover it.
 - **The tenant route parameter is reserved.** `IdentifyTenant` replaces the `tenancy.route_parameter` parameter with the resolved tenant. Give any other parameter of the tenant model its own name.
 - **Nested custom-key bindings are scoped.** On a nested `{model:field}` parameter, Laravel resolves the child through a relation on the previous parameter (`{user}` then `{team:id}` uses `$user->teams()`). If that relation is missing or unrelated the route 404s: add `->withoutScopedBindings()` and authorize explicitly.
 - **Tenant-aware services use `scoped()`, never `singleton()`.** Octane and queue workers reuse the container; a singleton, static property or constructor-captured tenant leaks into the next request or job. Read `Tenancy::current()` at the point of use.

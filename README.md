@@ -429,6 +429,25 @@ When a request has no tenant, or the user isn't a member, the package returns a 
 - Don't turn tenant 404s into a redirect with a flash message, or give them their own page. Any difference from your normal 404 gives away which tenants exist.
 - Keep your error pages tenant-agnostic. Don't read the current tenant, query tenant-scoped models, or call `route()` for a tenant route without passing the tenant explicitly.
 
+### Rate-limit tenant routes if tenant keys are private
+
+The 404 body is identical either way, but a tenant that exists takes slightly more database work to refuse than one that doesn't, because the membership check only runs once a tenant is found. If your tenant route keys aren't public, someone could time responses to learn which keys exist. If tenant keys aren't meant to be public, throttle the routes that resolve a tenant:
+
+```php
+Route::middleware(['web', 'auth', 'throttle:60,1', 'tenant'])
+    ->prefix('{tenant}')
+    ->group(base_path('routes/tenant.php'));
+```
+
+Another option is unguessable route keys, such as UUIDs or ULIDs (`tenancy.tenant.route_key`). If your tenant slugs are already public, for example in URLs that users share, there is nothing to hide.
+
+### Don't share cached responses across tenant headers
+
+With `HeaderTenantResolver`, one URL serves a different tenant for each value of the tenant header (`tenancy.header`, `X-Tenant` by default). A shared cache, such as a CDN, reverse proxy or `Cache-Control: public` response, keys on the URL. Unless it also keys on the header, it can serve one tenant's response to another.
+
+- Send header-resolved responses as `Cache-Control: private` or `no-store`. If you must cache them publicly, send `Vary: X-Tenant` (or your configured header).
+- Make your proxy drop request headers with underscores in their names. PHP reads `X-Tenant` and `X_Tenant` as the same header, but a cache may treat them as different names, and then `Vary: X-Tenant` doesn't cover `X_Tenant`. nginx drops such headers by default, so leave `underscores_in_headers` off. Apache 2.4 also keeps them out of PHP's environment by default.
+
 ### Impersonating users
 
 Impersonate by logging in as the user, the way impersonation packages swap the authenticated user on the guard. Then the tenant still comes from the URL and membership is still checked against the impersonated user, so staff see exactly what that user sees and nothing more. Don't use `Tenancy::crossTenant()` or `Tenancy::initialize()` to impersonate, and don't add a staff bypass to `tenant.member`.
