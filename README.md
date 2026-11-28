@@ -11,13 +11,11 @@
 </p>
 
 <p align="center">
-
-[![Latest Version on Packagist](https://img.shields.io/packagist/v/ubayedtanvir/laravel-tenancy.svg?style=flat-square)](https://packagist.org/packages/ubayedtanvir/laravel-tenancy)
-[![GitHub Tests Action Status](https://img.shields.io/github/actions/workflow/status/ubayedtanvir/laravel-tenancy/tests.yml?branch=main&label=tests&style=flat-square)](https://github.com/ubayedtanvir/laravel-tenancy/actions?query=workflow%3Atests+branch%3Amain)
-[![PHPStan Level 10](https://img.shields.io/badge/PHPStan-level%2010-brightgreen.svg?style=flat-square)](https://phpstan.org/)
-[![Total Downloads](https://img.shields.io/packagist/dt/ubayedtanvir/laravel-tenancy.svg?style=flat-square)](https://packagist.org/packages/ubayedtanvir/laravel-tenancy)
-[![License](https://img.shields.io/packagist/l/ubayedtanvir/laravel-tenancy.svg?style=flat-square)](LICENSE)
-
+  <a href="https://packagist.org/packages/ubayedtanvir/laravel-tenancy"><img src="https://img.shields.io/packagist/v/ubayedtanvir/laravel-tenancy.svg?style=flat-square" alt="Latest Version on Packagist"></a>
+  <a href="https://github.com/ubayedtanvir/laravel-tenancy/actions/workflows/tests.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/ubayedtanvir/laravel-tenancy/tests.yml?branch=main&label=tests&style=flat-square" alt="GitHub Tests Action Status"></a>
+  <a href="https://phpstan.org/"><img src="https://img.shields.io/badge/PHPStan-level%2010-brightgreen.svg?style=flat-square" alt="PHPStan Level 10"></a>
+  <a href="https://packagist.org/packages/ubayedtanvir/laravel-tenancy"><img src="https://img.shields.io/packagist/dt/ubayedtanvir/laravel-tenancy.svg?style=flat-square" alt="Total Downloads"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/packagist/l/ubayedtanvir/laravel-tenancy.svg?style=flat-square" alt="License"></a>
 </p>
 
 ---
