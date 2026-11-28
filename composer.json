@@ -31,14 +31,15 @@
         "illuminate/support": "^13.0"
     },
     "require-dev": {
-        "driftingly/rector-laravel": "^2.0",
+        "driftingly/rector-laravel": "^2.7.3",
         "larastan/larastan": "^3.0",
         "laravel/pint": "^1.27",
+        "mockery/mockery": "^1.6.12",
+        "orchestra/testbench": "^11.0",
         "pestphp/pest": "^4.0",
         "pestphp/pest-plugin-laravel": "^4.0",
         "pestphp/pest-plugin-type-coverage": "^4.0",
-        "orchestra/testbench": "^11.0",
-        "mockery/mockery": "^1.6.12"
+        "rector/rector": "^2.9.2"
     },
     "autoload": {
         "psr-4": {
