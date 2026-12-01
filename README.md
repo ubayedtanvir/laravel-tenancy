@@ -40,6 +40,48 @@ $table->tenant();   // uuid, ulid, or bigint — figured out from your model
 
 ---
 
+## How It Compares
+
+Every shared-schema tenancy package adds a global scope. The difference is what happens at the edges: the queries a global scope doesn't see, and the mistakes it doesn't catch. This package is built around those edges.
+
+| | This package | [Tenancy for Laravel](https://tenancyforlaravel.com) | [Spatie Multitenancy](https://spatie.be/docs/laravel-multitenancy) |
+|---|:-:|:-:|:-:|
+| **Isolation model** | | | |
+| Shared schema, row-level scoping | ✓ | ✓ | ✗ |
+| Database per tenant | ✗ | ✓ | ✓ |
+| **Isolation guarantees** | | | |
+| Throws when a scoped query runs with no tenant | ✓ (default) | ✗ (query runs unscoped) | — |
+| Rejects writes into another tenant | ✓ | ✗ | — |
+| Tenant column immutable and mass-assignment guarded | ✓ | ✗ | — |
+| Raw SQL `OR` can't widen the tenant filter | ✓ | ✗ | — |
+| `forceDelete`, `updateOrInsert`, `withoutGlobalScopes()` writes stay in the tenant | ✓ | ✗ | — |
+| `truncate()` refused while a tenant is active | ✓ | ✗ | — |
+| Tenant-scoped pivot tables (`belongsToMany`, `morphToMany`) | ✓ | ✗ | — |
+| Cross-tenant queries are explicit | ✓ | ✓ (`withoutTenancy()`) | — |
+| Crossing tenants fires an event you can audit | ✓ (`Tenancy::crossTenant()`) | ✗ | — |
+| **Tooling** | | | |
+| Schema auditor (`tenancy:audit`) | ✓ | ✗ | ✗ |
+| Test helper that asserts isolation | ✓ | ✗ | ✗ |
+| Laravel Boost guidelines and agent skills | ✓ | ✗ | ✓ |
+| **The usual features** | | | |
+| Tenant-aware queued jobs | ✓ | ✓ | ✓ |
+| Tenant-scoped cache | ✓ | ✓ (tagged stores) | ✓ (key prefix) |
+| Run artisan commands per tenant | ✓ (`tenancy:run`) | ✓ (`tenants:run`) | ✓ (`tenants:artisan`) |
+| Identify tenant by path or header | ✓ | ✓ | Custom finder |
+| Identify tenant by domain or subdomain | Custom resolver | ✓ | ✓ (domain) |
+| Tenant-aware filesystem | ✗ | ✓ | ✗ |
+| Tenant-aware sessions | ✗ | ✓ (v4, `database` driver) | ✗ |
+
+✓ built in. ✗ not provided. — not applicable.
+
+Checked against each project's source code and documentation in November 2026: Tenancy for Laravel 3.x and its v4 docs, and Spatie Multitenancy v4. Corrections are welcome.
+
+**Choose this package** when all tenants share one database and you want isolation enforced for you: a missing tenant, a raw `OR`, a `forceDelete()` or a pivot table can't quietly leak another tenant's rows.
+
+**Choose another package** when you need a database per tenant, built-in domain identification, or tenant-aware filesystems and sessions.
+
+---
+
 ## Requirements
 
 - PHP 8.4+
@@ -88,7 +130,7 @@ final class Invoice extends Model
 }
 ```
 
-This adds a global scope, auto-stamps the tenant on create, guards the column against mass assignment, throws on cross-tenant writes, and makes the tenant column immutable. It also gives you `withoutTenancy()`, `acrossTenants()`, and `forTenant($tenant)` scopes.
+This adds a global scope, auto-stamps the tenant on create, guards the column against mass assignment, throws on cross-tenant writes, and makes the tenant column immutable. It also gives you `acrossTenants()` and `forTenant($tenant)` scopes.
 
 ### 3. Migration
 
@@ -168,7 +210,53 @@ Invoice::query()->forTenant($otherTeam)->get();
 Invoice::query()->acrossTenants()->count();
 ```
 
-Every cross-tenant call dispatches a `CrossTenantAccessGranted` event, so you can log or audit it. And `grep -rn 'crossTenant\|acrossTenants\|withoutTenancy' app/` gives you a full list of every place isolation is relaxed.
+`Tenancy::crossTenant()` dispatches a `CrossTenantAccessGranted` event, so you can log or audit it. The `acrossTenants()` and `forTenant()` scopes don't dispatch it. Either way, `grep -rn 'crossTenant\|acrossTenants\|forTenant' app/` gives you a full list of every place isolation is relaxed.
+
+### How the tenant constraint is applied
+
+The tenant predicate is added after your model's other global scopes, as `(your conditions) AND tenant_id = ?`. An `orWhere()` or a raw `whereRaw("a OR b")` can't widen it, whether it comes from your query or from one of those scopes.
+
+Every write is checked before it runs, including the ones Laravel runs without global scopes: `forceDelete()`, `updateOrInsert()`, `updateFrom()`, writes after `withoutGlobalScopes()`, and writes on `toBase()` or `getQuery()`. If the tenant predicate is missing or no longer last, it's added. To write across tenants on purpose, use `acrossTenants()` or `Tenancy::crossTenant()`. `truncate()` would empty every tenant's rows, so it's refused unless you opt out the same way.
+
+Saving, reloading or deleting a model instance always targets that row's own tenant, whichever tenant is current.
+
+Custom Eloquent builders work as usual: there's nothing to extend. The only thing a tenant-scoped model can't do is replace the base query builder by overriding `newBaseQueryBuilder()`. That throws, rather than run queries the package can't check.
+
+Reads are checked again just before they run. A condition added after the tenant predicate (an `orWhere()` on `toBase()`, or a scope added to one query with `withGlobalScope()`) is grouped, and a base query held over from another tenant is re-scoped to the current one.
+
+`getQuery()` and `withoutGlobalScopes()` stay as Laravel defines them: their reads have no tenant scope. Writes on them are still checked.
+
+---
+
+## Pivot Tables
+
+When a pivot table has a tenant column, for example a global user holding different roles in each tenant, add the `HasTenantRelations` trait and define the relation with `belongsToManyInTenant()` instead of `belongsToMany()`:
+
+```php
+use UbayedTanvir\LaravelTenancy\Concerns\HasTenantRelations;
+
+final class User extends Authenticatable
+{
+    use HasTenantRelations;
+
+    public function roles(): BelongsToMany
+    {
+        return $this->belongsToManyInTenant(Role::class)->using(RoleUser::class);
+    }
+}
+
+final class RoleUser extends Pivot
+{
+    use BelongsToTenant;
+}
+```
+
+The relation then only reads and writes the current tenant's pivot rows. That covers lazy and eager loads, `whereHas()`, `withCount()`, `attach()`, `sync()`, `toggle()`, `detach()` and `updateExistingPivot()`. The tenant is resolved when the query runs, so a relation built in one tenant and run in another follows the tenant that is current. With no tenant bound in strict mode, it throws.
+
+- `belongsToManyInTenant()`, `morphToManyInTenant()` and `morphedByManyInTenant()` take the same arguments as their Laravel counterparts.
+- The pivot model must use `BelongsToTenant`. If the relation doesn't name one, the package's `TenantPivot` (or `TenantMorphPivot`) is used.
+- A `BelongsToTenant` pivot model on its own doesn't scope the relation. Laravel doesn't apply a pivot model's scopes to `belongsToMany()` queries, so the relation must be defined with one of these methods.
+- `withoutGlobalScopes()` on the relation removes the tenant constraint, as it does on a model query.
 
 ---
 
@@ -362,7 +450,6 @@ Tenancy::runFor($tenant, fn () => …) // runs callback, restores previous
 Tenancy::each(fn ($t) => …)          // all tenants, chunked
 
 Tenancy::crossTenant(fn () => …)     // suspends scope
-Model::query()->withoutTenancy()
 Model::query()->acrossTenants()
 Model::query()->forTenant($tenant)
 

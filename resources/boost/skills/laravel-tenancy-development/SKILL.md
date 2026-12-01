@@ -1,6 +1,6 @@
 ---
 name: laravel-tenancy-development
-description: "Develops single-database multi-tenant Laravel applications with ubayedtanvir/laravel-tenancy. Activates when adding the IsTenant interface or BelongsToTenant trait to models; writing migrations with $table->tenant() or $table->currentTenant() macros; configuring tenant middleware (IdentifyTenant, RequireTenant, EnsureTenantMember); setting up tenant resolvers (path, header, chain, or custom); writing cross-tenant queries with crossTenant(), withoutTenancy(), acrossTenants(), or forTenant(); working with tenant-scoped cache via Cache::tenant(); dispatching tenant-aware queue jobs; running artisan commands in tenant context with tenancy:run or InteractsWithTenants; configuring tenant resolution, strict mode, or landing routes; handling tenant 404 responses; rate limiting tenant routes; caching responses resolved by the tenant header; defining nested route bindings on tenant routes; registering tenant-aware services for Octane or queue workers; implementing user impersonation; or when the user mentions tenancy, multi-tenancy, tenant isolation, tenant scoping, or row-level tenancy in a Laravel project."
+description: "Develops single-database multi-tenant Laravel applications with ubayedtanvir/laravel-tenancy. Activates when adding the IsTenant interface or BelongsToTenant trait to models; writing migrations with $table->tenant() or $table->currentTenant() macros; configuring tenant middleware (IdentifyTenant, RequireTenant, EnsureTenantMember); setting up tenant resolvers (path, header, chain, or custom); writing cross-tenant queries with crossTenant(), acrossTenants(), or forTenant(); scoping pivot tables with HasTenantRelations, belongsToManyInTenant(), morphToManyInTenant() or morphedByManyInTenant(); writing raw SQL or using custom Eloquent builders on tenant-scoped models; working with tenant-scoped cache via Cache::tenant(); dispatching tenant-aware queue jobs; running artisan commands in tenant context with tenancy:run or InteractsWithTenants; configuring tenant resolution, strict mode, or landing routes; handling tenant 404 responses; rate limiting tenant routes; caching responses resolved by the tenant header; defining nested route bindings on tenant routes; registering tenant-aware services for Octane or queue workers; implementing user impersonation; or when the user mentions tenancy, multi-tenancy, tenant isolation, tenant scoping, or row-level tenancy in a Laravel project."
 license: MIT
 metadata:
   author: ubayedtanvir
@@ -142,8 +142,47 @@ Invoice::query()->forTenant($otherTeam)->get();
 
 Invoice::query()->acrossTenants()->count();
 
-Invoice::query()->withoutTenancy()->where('status', 'overdue')->get();
+Invoice::query()->acrossTenants()->where('status', 'overdue')->get();
 ```
+
+### How the constraint is applied
+
+The tenant predicate is added after the model's other global scopes as `(conditions) AND tenant = ?`. `orWhere` and `whereRaw("a OR b")`, in the query or in those scopes, cannot widen it.
+
+- Every write is checked before it runs, including `forceDelete()`, `updateOrInsert()`, `updateFrom()`, and writes after `withoutGlobalScopes()` or on `toBase()`/`getQuery()`. Use `acrossTenants()` or `crossTenant()` to write across tenants.
+- `truncate()` is refused unless the query uses `acrossTenants()` or runs inside `crossTenant()`.
+- Saving, reloading or deleting a model instance targets the row's own tenant.
+- Reads are re-checked before they run: conditions added after `toBase()`, scopes added to one query with `withGlobalScope()`, and base queries held across tenants are re-scoped. Reads on `getQuery()` and after `withoutGlobalScopes()` stay unscoped, as in Laravel; writes on them are still checked.
+- Custom Eloquent builders work unchanged. Do not override `newBaseQueryBuilder()` on a tenant-scoped model; it throws `UnsupportedTenantQuery`.
+
+## Pivot Tables
+
+For a pivot table with a tenant column, use `HasTenantRelations` on the model that declares the relation, and a pivot model with `BelongsToTenant`:
+
+```php
+use UbayedTanvir\LaravelTenancy\Concerns\HasTenantRelations;
+
+final class User extends Authenticatable
+{
+    use HasTenantRelations;
+
+    public function roles(): BelongsToMany
+    {
+        return $this->belongsToManyInTenant(Role::class)->using(RoleUser::class);
+    }
+}
+
+final class RoleUser extends Pivot
+{
+    use BelongsToTenant;
+}
+```
+
+- Reads, eager loads, `whereHas`, `withCount`, `attach`, `sync`, `toggle`, `detach` and `updateExistingPivot` only touch the current tenant's pivot rows. The tenant is resolved when the query runs.
+- `belongsToManyInTenant()`, `morphToManyInTenant()` and `morphedByManyInTenant()` take the same arguments as Laravel's methods.
+- Without `using()`, the package's `TenantPivot` (or `TenantMorphPivot`) is used.
+- A `BelongsToTenant` pivot model alone does not scope a plain `belongsToMany()`; use the tenant methods.
+- `withoutGlobalScopes()` on the relation removes the tenant constraint.
 
 ## Facade API
 

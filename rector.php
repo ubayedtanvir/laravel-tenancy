@@ -41,6 +41,7 @@ return RectorConfig::configure()
         AddOverrideAttributeToOverriddenPropertiesRector::class,
         AddGenericReturnTypeToRelationsRector::class => [
             __DIR__.'/src/Concerns/HasTenants.php',
+            __DIR__.'/src/Concerns/HasTenantRelations.php',
         ],
     ])
     ->withConfiguredRule(RemoveDumpDataDeadCodeRector::class, [

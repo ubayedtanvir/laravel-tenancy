@@ -11,6 +11,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Schema;
 use UbayedTanvir\LaravelTenancy\Concerns\BelongsToTenant;
 use UbayedTanvir\LaravelTenancy\Database\TenantColumn;
+use UbayedTanvir\LaravelTenancy\Database\TenantMorphPivot;
+use UbayedTanvir\LaravelTenancy\Database\TenantPivot;
 use UbayedTanvir\LaravelTenancy\TenancyManager;
 
 #[Signature(signature: 'tenancy:audit
@@ -258,6 +260,12 @@ final class AuditCommand extends Command
      */
     private function usesTrait(string $class): bool
     {
+        // The package's default pivot models take their table from each
+        // relation, so they have no table of their own to audit.
+        if (\in_array($class, [TenantPivot::class, TenantMorphPivot::class], strict: true)) {
+            return false;
+        }
+
         return \in_array(BelongsToTenant::class, class_uses_recursive($class), strict: true);
     }
 

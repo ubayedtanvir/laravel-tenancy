@@ -14,7 +14,7 @@ final class TenantContextMissing extends TenancyException
         return new self(\sprintf(
             'Model [%s] was queried or written with no tenant bound. Establish '.
             'context with Tenancy::initialize($tenant), or opt out explicitly '.
-            'with ->withoutTenancy() / Tenancy::crossTenant(...).',
+            'with ->acrossTenants() / Tenancy::crossTenant(...).',
             $model,
         ));
     }

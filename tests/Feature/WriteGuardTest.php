@@ -101,7 +101,7 @@ it('allows changing the tenant key inside `crossTenant()`', function (): void {
         $post->save();
     });
 
-    $moved = Post::query()->withoutTenancy()->find($post->getKey());
+    $moved = Post::query()->acrossTenants()->find($post->getKey());
 
     expect($moved?->tenant_id)->toBe($b->getKey());
 });
