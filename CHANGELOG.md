@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Builder `insert()`, `insertGetId()`, `insertOrIgnore()`, `insertOrIgnoreReturning()`, `upsert()` and the insert branch of `updateOrInsert()` could write rows into another tenant, or with no tenant. Rows are now stamped with the current tenant, and a row for another tenant throws `CrossTenantWriteDenied`.
+- An `upsert()` whose unique key matched another tenant's row overwrote that row. The update clause now only changes the current tenant's rows.
+- A multi-row insert or upsert whose rows had different columns could shift a value into the tenant column. Such rows now throw `UnsupportedTenantQuery`.
+- A builder `update()`, `increment()` or upsert update clause could move rows to another tenant. It now throws `TenantOwnershipImmutable` unless run inside `Tenancy::crossTenant()` or with `acrossTenants()`.
+- `saveQuietly()`, `createQuietly()` and `withoutEvents()` skipped tenant stamping on create.
+
+### Changed
+- `insertUsing()` and `insertOrIgnoreUsing()` on a tenant-scoped model are refused unless the query uses `acrossTenants()` or runs inside `Tenancy::crossTenant()`.
+
 ## [0.3.0] - 2026-12-01
 
 ### Added

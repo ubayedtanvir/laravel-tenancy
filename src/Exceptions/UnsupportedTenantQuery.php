@@ -64,4 +64,45 @@ final class UnsupportedTenantQuery extends TenancyException
             $pivot,
         ));
     }
+
+    /**
+     * @param  class-string  $model
+     */
+    public static function mixedInsertColumns(string $model): self
+    {
+        return new self(\sprintf(
+            'Every row inserted into [%s] must have the same columns. Laravel binds '.
+            "each row to the first row's columns by position, so a row with other ".
+            'columns could be written to another tenant.',
+            $model,
+        ));
+    }
+
+    /**
+     * @param  class-string  $model
+     */
+    public static function subqueryInsert(string $model): self
+    {
+        return new self(\sprintf(
+            'Rows inserted into [%s] from a subquery cannot be checked against the '.
+            'current tenant. Insert the rows as arrays, or insert deliberately with '.
+            '->acrossTenants() or Tenancy::crossTenant(...).',
+            $model,
+        ));
+    }
+
+    /**
+     * @param  class-string  $model
+     * @param  class-string  $grammar
+     */
+    public static function upsertGrammar(string $model, string $grammar): self
+    {
+        return new self(\sprintf(
+            'Upserts on [%s] cannot be limited to the current tenant with the [%s] '.
+            'grammar. Use insert() and update(), or upsert deliberately with '.
+            '->acrossTenants() or Tenancy::crossTenant(...).',
+            $model,
+            $grammar,
+        ));
+    }
 }

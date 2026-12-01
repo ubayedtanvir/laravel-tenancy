@@ -55,6 +55,7 @@ Every shared-schema tenancy package adds a global scope. The difference is what 
 | Tenant column immutable and mass-assignment guarded | ✓ | ✗ | — |
 | Raw SQL `OR` can't widen the tenant filter | ✓ | ✗ | — |
 | `forceDelete`, `updateOrInsert`, `withoutGlobalScopes()` writes stay in the tenant | ✓ | ✗ | — |
+| Builder `insert()` and `upsert()` stay in the tenant | ✓ | ✗ | — |
 | `truncate()` refused while a tenant is active | ✓ | ✗ | — |
 | Tenant-scoped pivot tables (`belongsToMany`, `morphToMany`) | ✓ | ✗ | — |
 | Cross-tenant queries are explicit | ✓ | ✓ (`withoutTenancy()`) | — |
@@ -217,6 +218,8 @@ Invoice::query()->acrossTenants()->count();
 The tenant predicate is added after your model's other global scopes, as `(your conditions) AND tenant_id = ?`. An `orWhere()` or a raw `whereRaw("a OR b")` can't widen it, whether it comes from your query or from one of those scopes.
 
 Every write is checked before it runs, including the ones Laravel runs without global scopes: `forceDelete()`, `updateOrInsert()`, `updateFrom()`, writes after `withoutGlobalScopes()`, and writes on `toBase()` or `getQuery()`. If the tenant predicate is missing or no longer last, it's added. To write across tenants on purpose, use `acrossTenants()` or `Tenancy::crossTenant()`. `truncate()` would empty every tenant's rows, so it's refused unless you opt out the same way.
+
+Builder inserts are stamped with the current tenant too: `insert()`, `insertGetId()`, `insertOrIgnore()`, `upsert()` and the insert branch of `updateOrInsert()`. So are quiet saves such as `saveQuietly()` and `createQuietly()`. A row that names another tenant throws `CrossTenantWriteDenied`, and an update that sets another tenant throws `TenantOwnershipImmutable`. An `upsert()` only updates the current tenant's rows. If its unique key matches another tenant's row, that row is left unchanged. Rows passed to one insert must have the same columns. `insertUsing()` is refused, because rows from a subquery can't be checked.
 
 Saving, reloading or deleting a model instance always targets that row's own tenant, whichever tenant is current.
 
