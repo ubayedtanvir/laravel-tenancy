@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-01
+
 ### Added
 - `HasTenantRelations` trait with `belongsToManyInTenant()`, `morphToManyInTenant()` and `morphedByManyInTenant()`. They take Laravel's arguments and only read and write the current tenant's pivot rows: reads, eager loads, `whereHas`, `withCount` and pivot writes.
 - `TenantPivot` and `TenantMorphPivot` default pivot models.
