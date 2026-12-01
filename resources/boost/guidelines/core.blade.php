@@ -16,7 +16,8 @@ Single-database, shared-schema multi-tenancy for Laravel. Row-level tenant isola
 - Column type is inferred from the tenant model (`HasUuids` → uuid, `HasUlids` → ulid, otherwise bigInteger).
 - Config lives in `config/tenancy.php`. Only the model class is required — everything else is derived.
 - Strict mode is on by default. A scoped query without a tenant context throws `TenantContextMissing`.
-- Cross-tenant access is always explicit via `Tenancy::crossTenant()`, `withoutTenancy()`, `acrossTenants()`, or `forTenant($tenant)`.
+- Cross-tenant access is always explicit via `Tenancy::crossTenant()`, `acrossTenants()`, or `forTenant($tenant)`.
+- The tenant predicate is applied after the model's other global scopes as `(conditions) AND tenant = ?`, so `orWhere` and raw SQL cannot widen it. Every write is checked before it runs, including `forceDelete`, `updateOrInsert`, `updateFrom` and writes after `withoutGlobalScopes()` or on `toBase()`/`getQuery()`. Instance saves, reloads and deletes target the row's own tenant.
 
 ### Key Classes
 
@@ -24,6 +25,7 @@ Single-database, shared-schema multi-tenancy for Laravel. Row-level tenant isola
 |---|---|
 | Tenant model interface | `Contracts\IsTenant` |
 | Scope trait for models | `Concerns\BelongsToTenant` |
+| Tenant-scoped pivot relations | `Concerns\HasTenantRelations` (`belongsToManyInTenant()`, `morphToManyInTenant()`, `morphedByManyInTenant()`) |
 | Multi-tenant membership | `Contracts\TenantMembership`, `Concerns\HasTenants` |
 | Current tenant tracking | `Concerns\TracksCurrentTenant` |
 | Facade | `Facades\Tenancy` |
@@ -61,9 +63,15 @@ $table->currentTenant();       // nullable, nullOnDelete (for landing preference
 - **Custom resolution:** `Tenancy::resolveUsing(fn (Request $r) => ...)`.
 - **Tenant-aware queues:** automatic — jobs dispatched in a tenant context restore it on the worker. Opt out with `NotTenantAware`.
 - **Tenant-scoped cache:** `Cache::tenant()->remember('key', $ttl, fn () => ...)`.
+- **Pivot table with a tenant column:** use `HasTenantRelations` on the declaring model and `$this->belongsToManyInTenant(Role::class)->using(RoleUser::class)` (or `morphToManyInTenant()` / `morphedByManyInTenant()`). Same arguments as Laravel's. The pivot model uses `BelongsToTenant`.
 - **Run artisan in tenant context:** `php artisan tenancy:run "cache:clear" --tenant=acme`.
 
 ### Common Pitfalls
+
+- **A `BelongsToTenant` pivot model alone does not scope a relation.** Laravel ignores pivot model scopes in `belongsToMany()` queries; define the relation with `belongsToManyInTenant()` / `morphToManyInTenant()` / `morphedByManyInTenant()`.
+- **Custom Eloquent builders need nothing special.** Only overriding `newBaseQueryBuilder()` on a tenant-scoped model is refused (`UnsupportedTenantQuery`).
+- **Reads on `getQuery()` and after `withoutGlobalScopes()` are unscoped**, as in Laravel. Writes on them are still checked. Conditions added after `toBase()` and base queries held across tenants are re-scoped automatically.
+- **`truncate()` is refused** on a tenant-scoped model unless the query uses `acrossTenants()` or runs inside `Tenancy::crossTenant()`.
 
 - **Tenant 404s stay uniform.** Missing context and non-membership both return a plain 404 so tenants can't be enumerated. Never redirect them or give them their own page, and keep error pages tenant-agnostic.
 - **Throttle tenant routes when tenant keys are private.** An existing tenant takes slightly longer to refuse than an unknown one (the membership check runs), so response timing can reveal which keys exist. Add `throttle` to tenant route groups, or use UUID/ULID route keys.

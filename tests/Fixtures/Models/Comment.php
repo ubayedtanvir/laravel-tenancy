@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace UbayedTanvir\LaravelTenancy\Tests\Fixtures\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use UbayedTanvir\LaravelTenancy\Concerns\BelongsToTenant;
 
 /**
@@ -17,4 +18,12 @@ final class Comment extends Model
     use BelongsToTenant;
 
     protected $guarded = [];
+
+    /**
+     * @return BelongsTo<Post, $this>
+     */
+    public function post(): BelongsTo
+    {
+        return $this->belongsTo(Post::class);
+    }
 }

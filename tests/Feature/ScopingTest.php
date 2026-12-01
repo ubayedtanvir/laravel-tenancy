@@ -65,8 +65,7 @@ it('provides explicit scope escape hatches', function (): void {
 
     Tenancy::initialize($tenant);
 
-    expect(Post::query()->withoutTenancy()->count())->toBe(2)
-        ->and(Post::query()->acrossTenants()->count())->toBe(2)
+    expect(Post::query()->acrossTenants()->count())->toBe(2)
         ->and(Post::query()->forTenant($b)->count())->toBe(1)
         ->and(Post::query()->forTenant($b)->first()?->title)->toBe('b1');
 });

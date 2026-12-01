@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Scope;
 use UbayedTanvir\LaravelTenancy\Exceptions\TenantContextMissing;
+use UbayedTanvir\LaravelTenancy\Exceptions\UnsupportedTenantQuery;
 use UbayedTanvir\LaravelTenancy\TenancyManager;
 
 /**
@@ -20,32 +21,56 @@ use UbayedTanvir\LaravelTenancy\TenancyManager;
 final class TenantScope implements Scope
 {
     /**
+     * Added after every other scope on the model, as `(conditions) AND
+     * tenant = ?`, so an OR in raw SQL or in another scope cannot widen it.
+     *
      * @param  Builder<covariant TModel>  $builder
      * @param  TModel  $model
+     *
+     * @throws UnsupportedTenantQuery when the model replaced the base query builder
      */
     public function apply(Builder $builder, Model $model): void
+    {
+        $query = $builder->getQuery();
+
+        if (! $query instanceof TenantQueryBuilder) {
+            throw UnsupportedTenantQuery::baseBuilder($model::class, $query::class);
+        }
+
+        $tenant = $query->constraintTenant();
+
+        if ($tenant !== null) {
+            $query->constrainToTenant($tenant);
+        }
+    }
+
+    /**
+     * The tenant a query must be constrained to, or null when it runs
+     * unconstrained: inside crossTenant(), or in lenient mode with no tenant.
+     *
+     * @param  class-string  $subject
+     *
+     * @throws TenantContextMissing in strict mode with no tenant bound
+     */
+    public static function tenantFor(string $subject): int|string|null
     {
         $tenancyManager = resolve(TenancyManager::class);
 
         if ($tenancyManager->crossTenantEnabled()) {
-            return;
+            return null;
         }
 
         if (! $tenancyManager->initialized()) {
             if ($tenancyManager->strictModeEnabled()) {
-                throw TenantContextMissing::forModel($model::class);
+                throw TenantContextMissing::forModel($subject);
             }
 
             // Lenient mode is a migration aid, not an operating mode.
-            LenientModeWarning::emitOnce($model::class);
+            LenientModeWarning::emitOnce($subject);
 
-            return;
+            return null;
         }
 
-        // Qualified to avoid ambiguity when joining multiple scoped tables.
-        $builder->where(
-            $model->qualifyColumn($tenancyManager->foreignKeyFor($model)),
-            $tenancyManager->idOrFail(),
-        );
+        return $tenancyManager->idOrFail();
     }
 }

@@ -151,6 +151,25 @@ it('returns the same 404 for unknown and forbidden tenants', function () {
 });
 ```
 
+## Testing Pivot Isolation
+
+For a `belongsToManyInTenant()` relation, attach the same pair in two tenants and assert each tenant only sees and changes its own row:
+
+```php
+it('keeps pivot rows per tenant', function () {
+    [$a, $b] = Team::factory()->count(2)->create();
+    $user = User::factory()->create();
+    $role = Role::factory()->create();
+
+    Tenancy::runFor($b, fn () => $user->roles()->attach($role, ['level' => 'b']));
+    Tenancy::runFor($a, fn () => $user->roles()->attach($role, ['level' => 'a']));
+
+    Tenancy::runFor($a, fn () => $user->roles()->updateExistingPivot($role, ['level' => 'x']));
+
+    expect(Tenancy::runFor($b, fn () => $user->roles()->sole()->pivot->level))->toBe('b');
+});
+```
+
 ## Testing Console Commands
 
 Test tenant-scoped artisan commands:

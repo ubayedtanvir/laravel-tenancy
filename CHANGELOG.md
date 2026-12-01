@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `HasTenantRelations` trait with `belongsToManyInTenant()`, `morphToManyInTenant()` and `morphedByManyInTenant()`. They take Laravel's arguments and only read and write the current tenant's pivot rows: reads, eager loads, `whereHas`, `withCount` and pivot writes.
+- `TenantPivot` and `TenantMorphPivot` default pivot models.
+
+### Fixed
+- An `OR` in raw SQL (`whereRaw`, condition expressions, raw values) or one added by a later global scope could widen the tenant constraint to other tenants. The tenant predicate is now always applied as `(conditions) AND tenant = ?`.
+- `forceDelete()`, `updateOrInsert()`, `updateFrom()`, and writes after `withoutGlobalScopes()` or on `toBase()`/`getQuery()` ran without any tenant constraint.
+- An `orWhere()` added to a `toBase()` query, an `OR` from a scope added to one query, and a `toBase()` query held over from another tenant could read other tenants' rows. Scoped queries are now re-checked before they run.
+- Saving, reloading (`fresh()`, `refresh()`) or deleting a composite-key pivot could read or change the same key pair in another tenant. Instance writes are now bound to the row's own tenant.
+- `tenancy:audit` no longer reports the package's default pivot models as tables to audit.
+
+### Changed
+- A tenant-scoped model can no longer override `newBaseQueryBuilder()`; queries on it throw `UnsupportedTenantQuery`. Custom Eloquent builders are unaffected.
+- `truncate()` on a tenant-scoped model is refused unless the query uses `acrossTenants()` or runs inside `Tenancy::crossTenant()`.
+- Writes after `withoutGlobalScopes()` are constrained to the current tenant, and throw `TenantContextMissing` in strict mode with no tenant. Use `acrossTenants()` or `Tenancy::crossTenant()` to write across tenants.
+- `forTenant()` also constrains writes to the given tenant.
+- `increment()` and `decrement()` on a model instance update the row's own tenant rather than requiring it to be the current tenant.
+- Where clauses of tenant-scoped queries are wrapped in parentheses in the generated SQL.
+
+### Removed
+- The `withoutTenancy()` query scope. Use `acrossTenants()`, which does the same thing.
+
 ## [0.2.0] - 2026-08-09
 
 ### Added
