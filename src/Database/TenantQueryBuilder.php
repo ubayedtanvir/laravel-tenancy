@@ -5,8 +5,20 @@ declare(strict_types=1);
 namespace UbayedTanvir\LaravelTenancy\Database;
 
 use Closure;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Database\Query\Grammars\MySqlGrammar;
+use Illuminate\Database\Query\Grammars\PostgresGrammar;
+use Illuminate\Database\Query\Grammars\SQLiteGrammar;
+use Illuminate\Database\Query\Grammars\SqlServerGrammar;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
+use InvalidArgumentException;
+use UbayedTanvir\LaravelTenancy\Exceptions\CrossTenantWriteDenied;
+use UbayedTanvir\LaravelTenancy\Exceptions\TenantOwnershipImmutable;
 use UbayedTanvir\LaravelTenancy\Exceptions\UnsupportedTenantQuery;
+use UbayedTanvir\LaravelTenancy\TenancyManager;
 
 /**
  * Base query builder for tenant-scoped models.
@@ -17,6 +29,9 @@ use UbayedTanvir\LaravelTenancy\Exceptions\UnsupportedTenantQuery;
  * the tenant predicate is checked: if it is missing, or not the last
  * condition, it is added as `(conditions) AND tenant = ?` on a copy of
  * the query, so the decision never sticks to a reused builder.
+ *
+ * Inserted rows are stamped with the tenant, an upsert only updates the
+ * tenant's own rows, and an update cannot move rows to another tenant.
  *
  * @internal
  */
@@ -161,11 +176,115 @@ final class TenantQueryBuilder extends Builder
     }
 
     /**
+     * @param  array<array-key, mixed>  $values
+     * @return bool
+     */
+    public function insert(array $values) // @pest-ignore-type
+    {
+        return parent::insert($this->stampRows($values));
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $values
+     * @return int
+     */
+    public function insertOrIgnore(array $values) // @pest-ignore-type
+    {
+        return parent::insertOrIgnore($this->stampRows($values));
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $values
+     * @param  non-empty-array<non-empty-string>  $returning
+     * @param  non-empty-string|non-empty-array<non-empty-string>|null  $uniqueBy
+     * @return Collection<int, mixed>
+     */
+    public function insertOrIgnoreReturning(array $values, array $returning = ['*'], array|string|null $uniqueBy = null) // @pest-ignore-type
+    {
+        return parent::insertOrIgnoreReturning($this->stampRows($values), $returning, $uniqueBy);
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     * @param  string|null  $sequence
+     * @return int
+     */
+    public function insertGetId(array $values, $sequence = null) // @pest-ignore-type
+    {
+        $tenant = $this->writeTenant();
+
+        return parent::insertGetId($tenant === null ? $values : $this->stampRow($values, $tenant), $sequence);
+    }
+
+    /**
+     * The rows come from a subquery, so their tenant cannot be checked.
+     *
+     * @param  array<array-key, string>  $columns
+     * @param  Closure|Builder|\Illuminate\Database\Eloquent\Builder<*>|string  $query
+     * @return int
+     */
+    public function insertUsing(array $columns, $query) // @pest-ignore-type
+    {
+        $this->refuseSubqueryInsert();
+
+        return parent::insertUsing($columns, $query);
+    }
+
+    /**
+     * @param  array<array-key, string>  $columns
+     * @param  Closure|Builder|\Illuminate\Database\Eloquent\Builder<*>|string  $query
+     * @return int
+     */
+    public function insertOrIgnoreUsing(array $columns, $query) // @pest-ignore-type
+    {
+        $this->refuseSubqueryInsert();
+
+        return parent::insertOrIgnoreUsing($columns, $query);
+    }
+
+    /**
+     * Stamp the rows like insert(), and update a conflicting row only when
+     * it belongs to the tenant: every column in the update clause becomes
+     * `CASE WHEN tenant = ? THEN new value ELSE current value END`, so a
+     * row of another tenant that shares a unique key is left unchanged.
+     *
+     * @param  array<array-key, mixed>  $values
+     * @param  non-empty-array<int, non-empty-string>|non-empty-string  $uniqueBy
+     * @param  array<array-key, mixed>|null  $update
+     * @return int
+     */
+    public function upsert(array $values, array|string $uniqueBy, ?array $update = null) // @pest-ignore-type
+    {
+        $tenant = $this->writeTenant();
+
+        if ($tenant === null || $values === [] || $update === []) {
+            return parent::upsert($tenant === null ? $values : $this->stampRows($values), $uniqueBy, $update);
+        }
+
+        $values = $this->stampRows($values);
+
+        $first = $values[array_key_first($values)];
+
+        $update ??= \is_array($first) ? array_keys($first) : [];
+
+        [$columns, $updateBindings] = $this->tenantOnlyUpdate($update, $tenant);
+
+        $this->applyBeforeQueryCallbacks();
+
+        return $this->connection->affectingStatement(
+            $this->grammar->compileUpsert($this, $values, (array) $uniqueBy, $columns),
+            $this->cleanBindings([...Arr::flatten($values, 1), ...$updateBindings]),
+        );
+    }
+
+    /**
      * @param  array<string, mixed>  $values
      * @return int
      */
     public function update(array $values) // @pest-ignore-type
     {
+        $this->guardTenantColumn($values);
+
         return $this->asTenantWrite(fn (self $query): int => $query->runUpdate($values));
     }
 
@@ -175,6 +294,8 @@ final class TenantQueryBuilder extends Builder
      */
     public function updateFrom(array $values) // @pest-ignore-type
     {
+        $this->guardTenantColumn($values);
+
         return $this->asTenantWrite(fn (self $query): int => $query->runUpdateFrom($values));
     }
 
@@ -234,6 +355,199 @@ final class TenantQueryBuilder extends Builder
         }
 
         return $write($query);
+    }
+
+    /**
+     * The tenant inserted rows are stamped with and updated rows must keep,
+     * or null when writes run unconstrained.
+     */
+    private function writeTenant(): int|string|null
+    {
+        return $this->tenantModel === null ? null : $this->constraintTenant();
+    }
+
+    /**
+     * Stamp every row, and refuse rows with different columns: Laravel takes
+     * the column list from the first row and binds every row by position,
+     * so a shorter row could shift a value into the tenant column.
+     *
+     * @param  array<array-key, mixed>  $values
+     * @return array<array-key, mixed>
+     */
+    private function stampRows(array $values): array
+    {
+        $tenant = $this->writeTenant();
+
+        if ($tenant === null || $values === []) {
+            return $values;
+        }
+
+        $rows = \is_array($values[array_key_first($values)]) ? $values : [$values];
+        $columns = null;
+
+        foreach ($rows as $index => $row) {
+            if (! \is_array($row)) {
+                throw UnsupportedTenantQuery::mixedInsertColumns($this->modelClass());
+            }
+
+            $row = $this->stampRow($row, $tenant);
+            ksort($row);
+
+            $keys = array_keys($row);
+
+            if ($columns !== null && $keys !== $columns) {
+                throw UnsupportedTenantQuery::mixedInsertColumns($this->modelClass());
+            }
+
+            $columns = $keys;
+            $rows[$index] = $row;
+        }
+
+        return $rows;
+    }
+
+    /**
+     * @template TKey of array-key
+     *
+     * @param  array<TKey, mixed>  $row
+     * @return array<TKey|string, mixed>
+     */
+    private function stampRow(array $row, int|string $tenant): array
+    {
+        $stamped = false;
+
+        foreach ($row as $column => $value) {
+            if (! $this->isTenantColumn($column)) {
+                continue;
+            }
+
+            $stamped = true;
+
+            if ($value === null) {
+                $row[$column] = $tenant;
+
+                continue;
+            }
+
+            if (! \is_scalar($value) || (string) $value !== (string) $tenant) {
+                throw CrossTenantWriteDenied::forModel(
+                    $this->modelClass(),
+                    \is_scalar($value) ? (string) $value : get_debug_type($value),
+                    (string) $tenant,
+                );
+            }
+        }
+
+        if (! $stamped) {
+            $row[Str::afterLast((string) $this->tenantColumn, '.')] = $tenant;
+        }
+
+        return $row;
+    }
+
+    /**
+     * Rows keep the tenant they were written for. Moving them is allowed
+     * only inside Tenancy::crossTenant(), as for model saves.
+     *
+     * @param  array<array-key, mixed>  $values
+     */
+    private function guardTenantColumn(array $values): void
+    {
+        $tenant = $this->writeTenant();
+
+        if ($tenant === null || resolve(TenancyManager::class)->crossTenantEnabled()) {
+            return;
+        }
+
+        foreach ($values as $column => $value) {
+            if ($this->isTenantColumn($column)
+                && (! \is_scalar($value) || (string) $value !== (string) $tenant)
+            ) {
+                throw TenantOwnershipImmutable::forModel($this->modelClass());
+            }
+        }
+    }
+
+    /**
+     * Build an upsert update clause that changes only the tenant's rows.
+     *
+     * @param  array<array-key, mixed>  $update
+     * @return array{array<string, TenantOnlyValue>, list<mixed>}
+     */
+    private function tenantOnlyUpdate(array $update, int|string $tenant): array
+    {
+        $this->guardTenantColumn(array_filter($update, \is_string(...), ARRAY_FILTER_USE_KEY));
+
+        $grammar = $this->grammar;
+        $tenantColumn = (string) $this->tenantColumn;
+        $table = Str::beforeLast($tenantColumn, '.');
+
+        $columns = [];
+        $bindings = [];
+
+        foreach ($update as $key => $value) {
+            $bindings[] = $tenant;
+
+            if (\is_int($key)) {
+                $column = \is_string($value) ? $value : throw new InvalidArgumentException('Upsert update columns must be strings.');
+                $incoming = $this->incomingUpsertValue($column);
+            } else {
+                $column = $key;
+                $incoming = $grammar->parameter($value);
+
+                if (! $grammar->isExpression($value)) {
+                    $bindings[] = $value;
+                }
+            }
+
+            $current = str_contains($column, '.') ? $column : $table.'.'.$column;
+
+            $columns[$column] = new TenantOnlyValue($tenantColumn, $incoming, $current);
+        }
+
+        return [$columns, $bindings];
+    }
+
+    /**
+     * How each grammar refers to the value an upsert tried to insert.
+     */
+    private function incomingUpsertValue(string $column): string
+    {
+        $grammar = $this->grammar;
+
+        return match (true) {
+            $grammar instanceof SQLiteGrammar, $grammar instanceof PostgresGrammar => $grammar->wrap('excluded.'.$column),
+            $grammar instanceof MySqlGrammar => $this->connection instanceof Connection && $this->connection->getConfig('use_upsert_alias')
+                ? $grammar->wrap('laravel_upsert_alias.'.$column)
+                : 'values('.$grammar->wrap($column).')',
+            $grammar instanceof SqlServerGrammar => $grammar->wrap('laravel_source.'.$column),
+            default => throw UnsupportedTenantQuery::upsertGrammar($this->modelClass(), $grammar::class),
+        };
+    }
+
+    private function refuseSubqueryInsert(): void
+    {
+        if ($this->writeTenant() !== null) {
+            throw UnsupportedTenantQuery::subqueryInsert($this->modelClass());
+        }
+    }
+
+    private function isTenantColumn(int|string $column): bool
+    {
+        if (! \is_string($column) || $this->tenantColumn === null) {
+            return false;
+        }
+
+        return strcasecmp($column, $this->tenantColumn) === 0
+            || strcasecmp($column, Str::afterLast($this->tenantColumn, '.')) === 0;
+    }
+
+    /**
+     * @return class-string
+     */
+    private function modelClass(): string
+    {
+        return $this->tenantModel ?? self::class;
     }
 
     private function endsWithTenantPredicate(int|string $tenant): bool

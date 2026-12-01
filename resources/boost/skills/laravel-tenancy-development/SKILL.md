@@ -151,6 +151,7 @@ The tenant predicate is added after the model's other global scopes as `(conditi
 
 - Every write is checked before it runs, including `forceDelete()`, `updateOrInsert()`, `updateFrom()`, and writes after `withoutGlobalScopes()` or on `toBase()`/`getQuery()`. Use `acrossTenants()` or `crossTenant()` to write across tenants.
 - `truncate()` is refused unless the query uses `acrossTenants()` or runs inside `crossTenant()`.
+- Builder `insert()`, `insertGetId()`, `insertOrIgnore()`, `upsert()` and quiet saves are stamped with the current tenant. Don't pass another tenant's key (`CrossTenantWriteDenied`) or set one in an update (`TenantOwnershipImmutable`). Give every row of one insert the same columns. An `upsert()` leaves other tenants' rows unchanged. `insertUsing()` needs `acrossTenants()` or `crossTenant()`.
 - Saving, reloading or deleting a model instance targets the row's own tenant.
 - Reads are re-checked before they run: conditions added after `toBase()`, scopes added to one query with `withGlobalScope()`, and base queries held across tenants are re-scoped. Reads on `getQuery()` and after `withoutGlobalScopes()` stay unscoped, as in Laravel; writes on them are still checked.
 - Custom Eloquent builders work unchanged. Do not override `newBaseQueryBuilder()` on a tenant-scoped model; it throws `UnsupportedTenantQuery`.

@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\Concerns\AsPivot;
+use Illuminate\Events\NullDispatcher;
 use LogicException;
 use UbayedTanvir\LaravelTenancy\Contracts\IsTenant;
 use UbayedTanvir\LaravelTenancy\Database\TenantQueryBuilder;
@@ -32,41 +33,7 @@ trait BelongsToTenant
         // own scopes (booted(), #[ScopedBy]) and can group what they add.
         static::whenBooted(static fn (): mixed => static::addGlobalScope(new TenantScope));
 
-        static::creating(function (Model $model): void {
-            $tenancyManager = resolve(TenancyManager::class);
-            $column = $tenancyManager->foreignKeyFor($model);
-
-            if ($tenancyManager->crossTenantEnabled()) {
-                if ($model->getAttribute($column) === null) {
-                    throw TenantContextMissing::forModel($model::class);
-                }
-
-                return;
-            }
-
-            if (! $tenancyManager->initialized()) {
-                if (! $tenancyManager->strictModeEnabled()) {
-                    return;
-                }
-
-                throw TenantContextMissing::forModel($model::class);
-            }
-
-            $current = $tenancyManager->idOrFail();
-            $assigned = $model->getAttribute($column);
-
-            if ($assigned === null) {
-                $model->setAttribute($column, $current);
-
-                return;
-            }
-
-            // A key may arrive as int from the model and string from a request;
-            // compare as strings so a legitimate write is never rejected.
-            if (\is_scalar($assigned) && (string) $assigned !== (string) $current) {
-                throw CrossTenantWriteDenied::forModel($model, (string) $assigned, (string) $current);
-            }
-        });
+        static::creating(static fn (Model $model) => self::guardTenantOnCreate($model));
 
         static::updating(function (Model $model): void {
             $tenancyManager = resolve(TenancyManager::class);
@@ -77,6 +44,64 @@ trait BelongsToTenant
                 throw TenantOwnershipImmutable::forModel($model);
             }
         });
+    }
+
+    /**
+     * Stamp the current tenant on a new model, or refuse another tenant.
+     */
+    private static function guardTenantOnCreate(Model $model): void
+    {
+        $tenancyManager = resolve(TenancyManager::class);
+        $column = $tenancyManager->foreignKeyFor($model);
+
+        if ($tenancyManager->crossTenantEnabled()) {
+            if ($model->getAttribute($column) === null) {
+                throw TenantContextMissing::forModel($model::class);
+            }
+
+            return;
+        }
+
+        if (! $tenancyManager->initialized()) {
+            if (! $tenancyManager->strictModeEnabled()) {
+                return;
+            }
+
+            throw TenantContextMissing::forModel($model::class);
+        }
+
+        $current = $tenancyManager->idOrFail();
+        $assigned = $model->getAttribute($column);
+
+        if ($assigned === null) {
+            $model->setAttribute($column, $current);
+
+            return;
+        }
+
+        // A key may arrive as int from the model and string from a request;
+        // compare as strings so a legitimate write is never rejected.
+        if (\is_scalar($assigned) && (string) $assigned !== (string) $current) {
+            throw CrossTenantWriteDenied::forModel($model, (string) $assigned, (string) $current);
+        }
+    }
+
+    /**
+     * Quiet saves (saveQuietly(), createQuietly(), withoutEvents()) skip the
+     * creating event, so the tenant is stamped here for them.
+     *
+     * @param  Builder<static>  $query
+     * @return bool
+     */
+    protected function performInsert(Builder $query)
+    {
+        $dispatcher = static::getEventDispatcher();
+
+        if ($dispatcher === null || $dispatcher instanceof NullDispatcher) {
+            self::guardTenantOnCreate($this);
+        }
+
+        return parent::performInsert($query);
     }
 
     /**

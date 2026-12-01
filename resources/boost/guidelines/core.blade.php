@@ -17,7 +17,7 @@ Single-database, shared-schema multi-tenancy for Laravel. Row-level tenant isola
 - Config lives in `config/tenancy.php`. Only the model class is required — everything else is derived.
 - Strict mode is on by default. A scoped query without a tenant context throws `TenantContextMissing`.
 - Cross-tenant access is always explicit via `Tenancy::crossTenant()`, `acrossTenants()`, or `forTenant($tenant)`.
-- The tenant predicate is applied after the model's other global scopes as `(conditions) AND tenant = ?`, so `orWhere` and raw SQL cannot widen it. Every write is checked before it runs, including `forceDelete`, `updateOrInsert`, `updateFrom` and writes after `withoutGlobalScopes()` or on `toBase()`/`getQuery()`. Instance saves, reloads and deletes target the row's own tenant.
+- The tenant predicate is applied after the model's other global scopes as `(conditions) AND tenant = ?`, so `orWhere` and raw SQL cannot widen it. Every write is checked before it runs, including `forceDelete`, `updateOrInsert`, `updateFrom` and writes after `withoutGlobalScopes()` or on `toBase()`/`getQuery()`. Instance saves, reloads and deletes target the row's own tenant. Builder inserts and upserts are stamped with the current tenant, an upsert only updates the current tenant's rows, and `insertUsing()` is refused unless tenancy is lifted.
 
 ### Key Classes
 
