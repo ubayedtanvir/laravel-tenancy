@@ -28,6 +28,7 @@ use UbayedTanvir\LaravelTenancy\Http\Middleware\RedirectToCurrentTenant;
 use UbayedTanvir\LaravelTenancy\Http\Middleware\RequireExplicitSwitch;
 use UbayedTanvir\LaravelTenancy\Http\Middleware\RequireTenant;
 use UbayedTanvir\LaravelTenancy\Support\TenantQueueBinder;
+use UbayedTanvir\LaravelTenancy\Support\TenantSyncConnector;
 
 final class TenancyServiceProvider extends ServiceProvider
 {
@@ -99,6 +100,8 @@ final class TenancyServiceProvider extends ServiceProvider
         Queue::failing(fn () => $tenantQueueBinder->reset());
         Queue::exceptionOccurred(fn () => $tenantQueueBinder->reset());
         Queue::looping(fn () => $tenantQueueBinder->reset());
+
+        Queue::extend('sync', fn (): TenantSyncConnector => new TenantSyncConnector);
     }
 
     private function registerCacheMacro(): void

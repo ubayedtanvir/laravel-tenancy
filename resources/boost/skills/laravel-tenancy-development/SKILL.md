@@ -208,7 +208,7 @@ $user->resolveLandingTenant()        // ?IsTenant — self-heals stale prefs
 
 ## Queues
 
-Jobs dispatched in a tenant context automatically restore that context on the worker. Covers jobs, closures, mailables, notifications, chains, and batches.
+Jobs dispatched in a tenant context automatically restore that context on the worker. Covers jobs, closures, mailables, notifications, chains, and batches. After-commit jobs on the `sync` connection run after commit, in the tenant that dispatched them. `Tenancy::runFor($tenant, fn () => Job::dispatch())` dispatches the job in that tenant and returns `null`.
 
 To opt a job out:
 

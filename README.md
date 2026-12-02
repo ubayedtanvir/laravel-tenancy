@@ -273,6 +273,10 @@ Mail::to($user)->queue(new InvoiceMail($invoice));
 $user->notify(new InvoicePaid($invoice));
 ```
 
+A job dispatched inside `Tenancy::runFor()` is stamped with that tenant, including when the closure returns the pending dispatch, as in `Tenancy::runFor($team, fn () => SendInvoiceEmail::dispatch($invoice))`. Laravel only sends a pending dispatch when it's destroyed, so `runFor()` sends it before switching back, and returns `null` in its place.
+
+On the `sync` connection, a job that waits for the transaction to commit (`afterCommit()`, `ShouldQueueAfterCommit`, or `'after_commit' => true`) runs once the transaction commits and never if it rolls back. It runs in the tenant that dispatched it, even if `runFor()` switched back before the commit.
+
 If a job shouldn't be tenant-aware, mark it:
 
 ```php

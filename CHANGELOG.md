@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- After-commit jobs on the `sync` connection (`afterCommit()`, `ShouldQueueAfterCommit`, `'after_commit' => true`) ran in the tenant bound when the transaction committed, not the one that dispatched them. A job dispatched inside `runFor()` within a transaction opened under another tenant ran, and wrote, as that other tenant. They now run in the dispatching tenant, once the transaction commits, and never on rollback.
+- `Tenancy::runFor($tenant, fn () => dispatch($job))` dispatched the job after `runFor()` had restored the previous tenant, because Laravel only dispatches a returned `PendingDispatch` when it is destroyed. The job was stamped with, and ran as, the previous tenant, or no tenant. `runFor()` now dispatches it while the tenant is bound and returns `null` in its place.
+
 ## [0.3.1] - 2026-12-01
 
 ### Fixed

@@ -6,6 +6,7 @@ use Rector\Config\RectorConfig;
 use Rector\Php85\Rector\Property\AddOverrideAttributeToOverriddenPropertiesRector;
 use RectorLaravel\Rector\ClassMethod\AddGenericReturnTypeToRelationsRector;
 use RectorLaravel\Rector\FuncCall\RemoveDumpDataDeadCodeRector;
+use RectorLaravel\Rector\MethodCall\ReplaceServiceContainerCallArgRector;
 use RectorLaravel\Set\LaravelSetList;
 
 return RectorConfig::configure()
@@ -42,6 +43,9 @@ return RectorConfig::configure()
         AddGenericReturnTypeToRelationsRector::class => [
             __DIR__.'/src/Concerns/HasTenants.php',
             __DIR__.'/src/Concerns/HasTenantRelations.php',
+        ],
+        ReplaceServiceContainerCallArgRector::class => [
+            __DIR__.'/src/Support/TenantSyncQueue.php',
         ],
     ])
     ->withConfiguredRule(RemoveDumpDataDeadCodeRector::class, [
