@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Foundation\Bus\PendingDispatch;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
@@ -82,4 +83,68 @@ it('does not stamp the payload when tenant-aware queueing is disabled', function
     $payload = is_string($raw) ? json_decode($raw, associative: true) : [];
 
     expect($payload)->not->toHaveKey('tenant_id');
+});
+
+/**
+ * @return list<int|string|null>
+ */
+function stampedTenants(): array
+{
+    return DB::table('jobs')->orderBy('id')->pluck('payload')
+        ->map(function (mixed $payload): int|string|null {
+            $decoded = \is_string($payload) ? json_decode($payload, associative: true) : null;
+            $tenant = \is_array($decoded) ? ($decoded['tenant_id'] ?? null) : null;
+
+            return \is_int($tenant) || \is_string($tenant) ? $tenant : null;
+        })
+        ->values()
+        ->all();
+}
+
+describe('jobs returned from runFor()', function (): void {
+    it('stamps a job returned from runFor() with that tenant', function (Closure $dispatch): void {
+        $a = Tenant::query()->create(['slug' => 'a']);
+        $b = Tenant::query()->create(['slug' => 'b']);
+
+        Tenancy::initialize($b);
+
+        Tenancy::runFor($a, $dispatch);
+
+        expect(stampedTenants())->toBe([$a->getKey()])
+            ->and(Tenancy::id())->toBe($b->getKey());
+    })->with([
+        'dispatch()' => fn (): PendingDispatch => dispatch(new CountPostsJob),
+        'Job::dispatch()' => fn (): PendingDispatch => dispatch(new CountPostsJob),
+        'a queued closure' => fn (): PendingDispatch => dispatch(function (): void {}),
+        'a chain, dispatched at once' => fn () => Bus::chain([new CountPostsJob, new CountPostsJob])->dispatch(),
+        'a configured dispatch' => fn () => dispatch(new CountPostsJob)->onQueue('default')->delay(0),
+    ]);
+
+    it('stamps a job returned from runFor() when no tenant was bound before', function (): void {
+        $a = Tenant::query()->create(['slug' => 'a']);
+
+        Tenancy::runFor($a, fn (): PendingDispatch => dispatch(new CountPostsJob));
+
+        expect(stampedTenants())->toBe([$a->getKey()])
+            ->and(Tenancy::initialized())->toBeFalse();
+    });
+
+    it('returns null for a returned PendingDispatch and other values unchanged', function (): void {
+        $a = Tenant::query()->create(['slug' => 'a']);
+
+        expect(Tenancy::runFor($a, fn (): PendingDispatch => dispatch(new CountPostsJob)))->toBeNull()
+            ->and(Tenancy::runFor($a, fn (): string => 'value'))->toBe('value');
+    });
+
+    it('still restores the previous tenant when the dispatch fails', function (): void {
+        $a = Tenant::query()->create(['slug' => 'a']);
+        $b = Tenant::query()->create(['slug' => 'b']);
+
+        Tenancy::initialize($b);
+
+        expect(fn () => Tenancy::runFor($a, fn (): PendingDispatch => dispatch(new CountPostsJob)->onConnection('missing')))
+            ->toThrow(InvalidArgumentException::class)
+            ->and(Tenancy::id())->toBe($b->getKey())
+            ->and(stampedTenants())->toBe([]);
+    });
 });

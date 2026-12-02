@@ -6,6 +6,7 @@ namespace UbayedTanvir\LaravelTenancy;
 
 use Closure;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Foundation\Bus\PendingDispatch;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Traits\Macroable;
@@ -127,10 +128,17 @@ final class TenancyManager
     }
 
     /**
+     * Run the callback as the given tenant, then restore the previous one.
+     *
+     * A PendingDispatch returned by the callback (`fn () => dispatch($job)`)
+     * is dispatched here, while the tenant is still bound, and null is
+     * returned instead: Laravel dispatches it only when it is destroyed,
+     * which would otherwise happen after the previous tenant is restored.
+     *
      * @template TReturn
      *
      * @param  Closure(IsTenant): TReturn  $callback
-     * @return TReturn
+     * @return (TReturn is PendingDispatch ? null : TReturn)
      */
     public function runFor(IsTenant $isTenant, Closure $callback): mixed
     {
@@ -139,7 +147,15 @@ final class TenancyManager
         try {
             $this->initialize($isTenant);
 
-            return $callback($isTenant);
+            $result = $callback($isTenant);
+
+            if ($result instanceof PendingDispatch) {
+                unset($result);
+
+                return null;
+            }
+
+            return $result;
         } finally {
             $previous instanceof IsTenant
                 ? $this->initialize($previous)
