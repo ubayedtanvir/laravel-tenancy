@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace UbayedTanvir\LaravelTenancy\Support;
 
+use Illuminate\Bus\Dispatcher as BusDispatcher;
+use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Queue\Jobs\SyncJob;
 use UbayedTanvir\LaravelTenancy\Contracts\NotTenantAware;
 use UbayedTanvir\LaravelTenancy\Contracts\TenantRepository;
 use UbayedTanvir\LaravelTenancy\Exceptions\TenantNoLongerExists;
@@ -19,6 +22,8 @@ use UbayedTanvir\LaravelTenancy\TenancyManager;
 final class TenantQueueBinder
 {
     public const string KEY = 'tenant_id';
+
+    private bool $dispatchingAfterResponsesHeld = false;
 
     /**
      * @return array<string, int|string>
@@ -60,11 +65,39 @@ final class TenantQueueBinder
         }
 
         $tenancyManager->initialize($tenant);
+
+        // A worker never terminates the application between jobs, so an
+        // after-response dispatch would wait for the worker to exit and run
+        // with no tenant. Run it inline, in the job's tenant, instead.
+        if (! $jobProcessing->job instanceof SyncJob) {
+            $this->setDispatchingAfterResponses(allowed: false);
+        }
     }
 
     public function reset(): void
     {
+        $this->setDispatchingAfterResponses(allowed: true);
+
         resolve(TenancyManager::class)->end();
+    }
+
+    private function setDispatchingAfterResponses(bool $allowed): void
+    {
+        if ($this->dispatchingAfterResponsesHeld === ! $allowed) {
+            return;
+        }
+
+        $dispatcher = resolve(Dispatcher::class);
+
+        if (! $dispatcher instanceof BusDispatcher) {
+            return;
+        }
+
+        $allowed
+            ? $dispatcher->withDispatchingAfterResponses()
+            : $dispatcher->withoutDispatchingAfterResponses();
+
+        $this->dispatchingAfterResponsesHeld = ! $allowed;
     }
 
     private function jobOptedOut(JobProcessing $jobProcessing): bool

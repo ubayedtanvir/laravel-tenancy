@@ -5,16 +5,20 @@ declare(strict_types=1);
 namespace UbayedTanvir\LaravelTenancy;
 
 use Closure;
+use Illuminate\Broadcasting\PendingBroadcast;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Bus\PendingDispatch;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Context;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Traits\Macroable;
 use UbayedTanvir\LaravelTenancy\Contracts\IsTenant;
 use UbayedTanvir\LaravelTenancy\Events\CrossTenantAccessGranted;
 use UbayedTanvir\LaravelTenancy\Events\TenancyEnded;
 use UbayedTanvir\LaravelTenancy\Events\TenancyInitialized;
 use UbayedTanvir\LaravelTenancy\Exceptions\TenantContextMissing;
+use UbayedTanvir\LaravelTenancy\Support\TerminatingCallbacks;
 
 final class TenancyManager
 {
@@ -45,6 +49,8 @@ final class TenancyManager
 
         Context::add('tenant_id', $isTenant->getKey());
 
+        $this->syncUrlDefault();
+
         event(new TenancyInitialized($isTenant));
     }
 
@@ -58,6 +64,8 @@ final class TenancyManager
         $this->isTenant = null;
 
         Context::forget('tenant_id');
+
+        $this->syncUrlDefault();
 
         event(new TenancyEnded($previous));
     }
@@ -130,37 +138,114 @@ final class TenancyManager
     /**
      * Run the callback as the given tenant, then restore the previous one.
      *
-     * A PendingDispatch returned by the callback (`fn () => dispatch($job)`)
-     * is dispatched here, while the tenant is still bound, and null is
-     * returned instead: Laravel dispatches it only when it is destroyed,
-     * which would otherwise happen after the previous tenant is restored.
+     * Work the callback leaves for later (defer(), terminating callbacks,
+     * after-response dispatches) runs as this tenant too. Pending dispatches
+     * and broadcasts it returns, directly or in an array or Collection, are
+     * sent before the previous tenant is restored, and come back as null.
      *
      * @template TReturn
      *
      * @param  Closure(IsTenant): TReturn  $callback
-     * @return (TReturn is PendingDispatch ? null : TReturn)
+     * @return (TReturn is PendingDispatch|PendingBroadcast ? null : TReturn)
      */
     public function runFor(IsTenant $isTenant, Closure $callback): mixed
     {
+        return $this->runWithin($isTenant, fn (): mixed => $callback($isTenant));
+    }
+
+    /**
+     * Run the callback in the given tenant context (or with no tenant),
+     * isolated from any enclosing crossTenant(), then restore the previous
+     * context.
+     *
+     * @internal
+     *
+     * @template TReturn
+     *
+     * @param  Closure(): TReturn  $callback
+     * @return (TReturn is PendingDispatch|PendingBroadcast ? null : TReturn)
+     */
+    public function runWithin(?IsTenant $isTenant, Closure $callback): mixed
+    {
         $previous = $this->isTenant;
+        $previousDepth = $this->crossTenantDepth;
+        $terminating = TerminatingCallbacks::count();
+
+        $this->crossTenantDepth = 0;
 
         try {
-            $this->initialize($isTenant);
+            $isTenant instanceof IsTenant ? $this->initialize($isTenant) : $this->end();
 
-            $result = $callback($isTenant);
+            $result = $callback();
+            $released = $this->withoutPendingWork($result);
 
-            if ($result instanceof PendingDispatch) {
-                unset($result);
+            // Dropping the last reference to a returned pending dispatch or
+            // broadcast sends it now, while this tenant is still bound.
+            unset($result);
 
-                return null;
-            }
-
-            return $result;
+            return $released;
         } finally {
-            $previous instanceof IsTenant
-                ? $this->initialize($previous)
-                : $this->end();
+            TerminatingCallbacks::bindSince($terminating, $isTenant);
+
+            $previous instanceof IsTenant ? $this->initialize($previous) : $this->end();
+
+            $this->crossTenantDepth = $previousDepth;
         }
+    }
+
+    /**
+     * Wrap a callback so it runs in the tenant context bound right now.
+     *
+     * @internal
+     */
+    public function bind(callable $callback): Closure
+    {
+        $isTenant = $this->isTenant;
+
+        return static fn (mixed ...$arguments): mixed => resolve(self::class)
+            ->runWithin($isTenant, static fn (): mixed => $callback(...$arguments));
+    }
+
+    /**
+     * Replace pending dispatches and broadcasts, top-level or directly inside
+     * an array or Collection, with null.
+     */
+    private function withoutPendingWork(mixed $result): mixed
+    {
+        if ($this->isPendingWork($result)) {
+            return null;
+        }
+
+        if (\is_array($result)) {
+            return array_map(fn (mixed $value): mixed => $this->isPendingWork($value) ? null : $value, $result);
+        }
+
+        if ($result instanceof Collection) {
+            return $result->map(fn (mixed $value): mixed => $this->isPendingWork($value) ? null : $value);
+        }
+
+        return $result;
+    }
+
+    private function isPendingWork(mixed $value): bool
+    {
+        return $value instanceof PendingDispatch || $value instanceof PendingBroadcast;
+    }
+
+    /**
+     * Keep the tenant URL default, when one is set, pointing at the bound
+     * tenant. Without one (console, jobs) route() still needs the parameter.
+     */
+    private function syncUrlDefault(): void
+    {
+        $parameter = config('tenancy.route_parameter', 'tenant');
+        $parameter = \is_string($parameter) ? $parameter : 'tenant';
+
+        if (! \array_key_exists($parameter, URL::getDefaultParameters())) {
+            return;
+        }
+
+        URL::defaults([$parameter => $this->isTenant?->getRouteKey()]);
     }
 
     public function foreignKeyFor(Model $model): string

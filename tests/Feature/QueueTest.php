@@ -2,17 +2,23 @@
 
 declare(strict_types=1);
 
+use Illuminate\Broadcasting\PendingBroadcast;
 use Illuminate\Foundation\Bus\PendingDispatch;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use UbayedTanvir\LaravelTenancy\Facades\Tenancy;
 use UbayedTanvir\LaravelTenancy\TenancyManager;
+use UbayedTanvir\LaravelTenancy\Tests\Fixtures\Events\TenantBroadcast;
+use UbayedTanvir\LaravelTenancy\Tests\Fixtures\Events\TenantBroadcastNow;
 use UbayedTanvir\LaravelTenancy\Tests\Fixtures\Models\Post;
 use UbayedTanvir\LaravelTenancy\Tests\Fixtures\Models\Tenant;
 use UbayedTanvir\LaravelTenancy\Tests\Fixtures\Queues\CountPostsJob;
 use UbayedTanvir\LaravelTenancy\Tests\Fixtures\Queues\PlatformJob;
+use UbayedTanvir\LaravelTenancy\Tests\Fixtures\Support\RecordingBroadcaster;
 
 beforeEach(function (): void {
     config([
@@ -128,6 +134,53 @@ describe('jobs returned from runFor()', function (): void {
         expect(stampedTenants())->toBe([$a->getKey()])
             ->and(Tenancy::initialized())->toBeFalse();
     });
+
+    it('stamps jobs returned in an array or Collection with that tenant', function (Closure $dispatch, mixed $expected): void {
+        $a = Tenant::query()->create(['slug' => 'a']);
+        $b = Tenant::query()->create(['slug' => 'b']);
+
+        Tenancy::initialize($b);
+
+        expect(Tenancy::runFor($a, $dispatch))->toEqual($expected)
+            ->and(stampedTenants())->toBe([$a->getKey(), $a->getKey()])
+            ->and(Tenancy::id())->toBe($b->getKey());
+    })->with([
+        'an array' => [fn (): array => [dispatch(new CountPostsJob), dispatch(new CountPostsJob)], [null, null]],
+        'a keyed array, with other values' => [fn (): array => ['one' => dispatch(new CountPostsJob), 'two' => dispatch(new CountPostsJob), 'kept' => 'x'], ['one' => null, 'two' => null, 'kept' => 'x']],
+        'a Collection' => [fn (): Collection => collect([1, 2])->map(fn (): PendingDispatch => dispatch(new CountPostsJob)), collect([null, null])],
+    ]);
+
+    it('stamps jobs returned from each() with each tenant', function (): void {
+        $a = Tenant::query()->create(['slug' => 'a']);
+        $b = Tenant::query()->create(['slug' => 'b']);
+
+        Tenancy::each(fn (): PendingDispatch => dispatch(new CountPostsJob));
+
+        expect(stampedTenants())->toBe([$a->getKey(), $b->getKey()]);
+    });
+
+    it('broadcasts a returned PendingBroadcast in that tenant', function (Closure $broadcast, array $stamped, array $broadcastAs): void {
+        config([
+            'broadcasting.default' => 'recording',
+            'broadcasting.connections.recording' => ['driver' => 'recording'],
+        ]);
+        Broadcast::extend('recording', fn (): RecordingBroadcaster => new RecordingBroadcaster);
+        RecordingBroadcaster::$tenants = [];
+
+        $a = Tenant::query()->create(['slug' => 'a']);
+        $b = Tenant::query()->create(['slug' => 'b']);
+
+        $keys = ['a' => $a->getKey(), 'b' => $b->getKey()];
+
+        Tenancy::initialize($b);
+
+        expect(Tenancy::runFor($a, $broadcast))->toBeNull()
+            ->and(stampedTenants())->toBe(array_map(fn (string $slug): int|string => $keys[$slug], $stamped))
+            ->and(RecordingBroadcaster::$tenants)->toBe(array_map(fn (string $slug): int|string => $keys[$slug], $broadcastAs));
+    })->with([
+        'queued' => [fn (): PendingBroadcast => broadcast(new TenantBroadcast), ['a'], []],
+        'now' => [fn (): PendingBroadcast => broadcast(new TenantBroadcastNow), [], ['a']],
+    ]);
 
     it('returns null for a returned PendingDispatch and other values unchanged', function (): void {
         $a = Tenant::query()->create(['slug' => 'a']);
