@@ -4,9 +4,7 @@ declare(strict_types=1);
 
 namespace UbayedTanvir\LaravelTenancy\Support;
 
-use Closure;
 use Illuminate\Queue\SyncQueue;
-use UbayedTanvir\LaravelTenancy\Contracts\IsTenant;
 use UbayedTanvir\LaravelTenancy\Contracts\NotTenantAware;
 use UbayedTanvir\LaravelTenancy\TenancyManager;
 
@@ -48,32 +46,9 @@ final class TenantSyncQueue extends SyncQueue
         // class name builds a new, empty manager that runs the job at once,
         // before commit and even on rollback.
         $this->container->make('db.transactions')->addCallback(
-            fn (): int => $this->runAs($tenant, fn (): int => $this->executeJob($job, $data, $queue)),
+            fn (): int => resolve(TenancyManager::class)->runWithin($tenant, fn (): int => $this->executeJob($job, $data, $queue)),
         );
 
         return null;
-    }
-
-    /**
-     * @param  Closure(): int  $callback
-     */
-    private function runAs(?IsTenant $tenant, Closure $callback): int
-    {
-        $tenancyManager = resolve(TenancyManager::class);
-
-        if ($tenant instanceof IsTenant) {
-            return $tenancyManager->runFor($tenant, $callback);
-        }
-
-        $previous = $tenancyManager->current();
-        $tenancyManager->end();
-
-        try {
-            return $callback();
-        } finally {
-            if ($previous instanceof IsTenant) {
-                $tenancyManager->initialize($previous);
-            }
-        }
     }
 }

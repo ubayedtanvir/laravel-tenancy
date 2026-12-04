@@ -273,7 +273,7 @@ Mail::to($user)->queue(new InvoiceMail($invoice));
 $user->notify(new InvoicePaid($invoice));
 ```
 
-A job dispatched inside `Tenancy::runFor()` is stamped with that tenant, including when the closure returns the pending dispatch, as in `Tenancy::runFor($team, fn () => SendInvoiceEmail::dispatch($invoice))`. Laravel only sends a pending dispatch when it's destroyed, so `runFor()` sends it before switching back, and returns `null` in its place.
+A job dispatched inside `Tenancy::runFor()` is stamped with that tenant, including when the closure returns the pending dispatch, as in `Tenancy::runFor($team, fn () => SendInvoiceEmail::dispatch($invoice))`. Laravel only sends a pending dispatch or broadcast when it's destroyed, so `runFor()` sends any it returns, on its own or in an array or collection, before switching back, and returns `null` in its place. Don't keep one inside another object past `runFor()`: it would be sent whenever that object is freed.
 
 On the `sync` connection, a job that waits for the transaction to commit (`afterCommit()`, `ShouldQueueAfterCommit`, or `'after_commit' => true`) runs once the transaction commits and never if it rolls back. It runs in the tenant that dispatched it, even if `runFor()` switched back before the commit.
 
@@ -284,6 +284,31 @@ use UbayedTanvir\LaravelTenancy\Contracts\NotTenantAware;
 
 final class SendPlatformDigest implements ShouldQueue, NotTenantAware {}
 ```
+
+---
+
+## Work That Runs Later
+
+Work you leave for later runs as the tenant it was registered under, not the one bound when Laravel gets to it:
+
+```php
+Tenancy::runFor($team, function () {
+    defer(fn () => Report::generate());                  // runs as $team
+    SendInvoiceEmail::dispatch($invoice)->afterResponse(); // runs as $team
+    app()->terminating(fn () => Audit::flush());          // runs as $team
+});
+```
+
+This covers `defer()`, `app()->terminating()` callbacks and after-response dispatches (jobs and batches), in requests, commands and queued jobs. Work registered with no tenant runs with no tenant. Inside a queue worker, a tenant job's after-response dispatches run straight away, in its tenant, because a worker has no response to wait for.
+
+`runFor()` always starts isolated: inside `Tenancy::crossTenant()`, the callback and the work it leaves for later see only that tenant. Call `crossTenant()` inside the callback if it really needs every tenant.
+
+While a request has a tenant, `route()` fills in the tenant parameter for whichever tenant is bound, so links built inside `runFor()` point at that tenant.
+
+Two kinds of later work follow the tenant bound when they run, so register them inside `runFor()`:
+
+- **Transaction callbacks.** `DB::afterCommit()`, `afterRollBack()`, after-commit listeners and model events run when the transaction ends. Open the transaction inside `runFor()`, not around it.
+- **Deferred events.** Events held by `Event::defer()` are dispatched when its callback returns. Call `Event::defer()` inside `runFor()`, not around it.
 
 ---
 
@@ -453,7 +478,7 @@ Tenancy::is($tenantOrId)             // bool
 
 Tenancy::initialize($tenant)
 Tenancy::end()
-Tenancy::runFor($tenant, fn () => …) // runs callback, restores previous
+Tenancy::runFor($tenant, fn () => …) // runs callback (and its later work) as $tenant
 Tenancy::each(fn ($t) => …)          // all tenants, chunked
 
 Tenancy::crossTenant(fn () => …)     // suspends scope

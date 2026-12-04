@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - After-commit jobs on the `sync` connection (`afterCommit()`, `ShouldQueueAfterCommit`, `'after_commit' => true`) ran in the tenant bound when the transaction committed, not the one that dispatched them. A job dispatched inside `runFor()` within a transaction opened under another tenant ran, and wrote, as that other tenant. They now run in the dispatching tenant, once the transaction commits, and never on rollback.
 - `Tenancy::runFor($tenant, fn () => dispatch($job))` dispatched the job after `runFor()` had restored the previous tenant, because Laravel only dispatches a returned `PendingDispatch` when it is destroyed. The job was stamped with, and ran as, the previous tenant, or no tenant. `runFor()` now dispatches it while the tenant is bound and returns `null` in its place.
+- `defer()` callbacks ran as whatever tenant was bound when Laravel flushed them: with no tenant after a tenant request or a queued job, and as the inner tenant when an `Artisan::call()` inside `runFor()` flushed them. They now run as the tenant they were registered under.
+- `app()->terminating()` callbacks and after-response dispatches (jobs and batches) ran with no tenant after a tenant request, and as the request's tenant when registered inside `runFor()`. They now run as the tenant they were registered under. In a queue worker, a tenant job's after-response dispatches run straight away, in its tenant.
+- `runFor()` inside `Tenancy::crossTenant()` kept cross-tenant access, so its queries read and wrote every tenant. `runFor()` now always starts isolated.
+- `runFor()` now also sends returned broadcasts, and pending dispatches or broadcasts returned in an array or collection, while the tenant is bound. They come back as `null`.
+- Inside a tenant request, `route()` kept filling in the request tenant's key inside `runFor()`, `each()` and after `initialize()`. The tenant URL default now follows the bound tenant, and is cleared when the request ends and at the start of the next one.
 
 ## [0.3.1] - 2026-12-01
 

@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Routing\Router;
+use Illuminate\Support\Defer\DeferredCallbackCollection;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\ServiceProvider;
 use UbayedTanvir\LaravelTenancy\Cache\TenantCache;
@@ -27,6 +28,7 @@ use UbayedTanvir\LaravelTenancy\Http\Middleware\RecordsCurrentTenant;
 use UbayedTanvir\LaravelTenancy\Http\Middleware\RedirectToCurrentTenant;
 use UbayedTanvir\LaravelTenancy\Http\Middleware\RequireExplicitSwitch;
 use UbayedTanvir\LaravelTenancy\Http\Middleware\RequireTenant;
+use UbayedTanvir\LaravelTenancy\Support\TenantDeferredCallbacks;
 use UbayedTanvir\LaravelTenancy\Support\TenantQueueBinder;
 use UbayedTanvir\LaravelTenancy\Support\TenantSyncConnector;
 
@@ -42,6 +44,13 @@ final class TenancyServiceProvider extends ServiceProvider
         $this->app->alias(EloquentTenantRepository::class, TenantRepository::class);
 
         $this->app->scoped(TenantResolver::class, fn (Application $application): TenantResolver => new ResolverFactory($application)->make());
+
+        $this->app->extend(
+            DeferredCallbackCollection::class,
+            fn (DeferredCallbackCollection $deferredCallbackCollection): TenantDeferredCallbacks => $deferredCallbackCollection instanceof TenantDeferredCallbacks
+                ? $deferredCallbackCollection
+                : TenantDeferredCallbacks::from($deferredCallbackCollection),
+        );
     }
 
     public function boot(): void

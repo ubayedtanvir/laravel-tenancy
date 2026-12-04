@@ -196,7 +196,7 @@ Tenancy::initialized()               // bool
 Tenancy::is($tenantOrId)             // bool
 Tenancy::initialize($tenant)         // void
 Tenancy::end()                       // void
-Tenancy::runFor($tenant, fn () => …) // runs callback, restores previous
+Tenancy::runFor($tenant, fn () => …) // runs callback (and its later work) as $tenant
 Tenancy::each(fn ($t) => …)          // all tenants, chunked
 Tenancy::crossTenant(fn () => …)     // suspends scope
 
@@ -208,7 +208,7 @@ $user->resolveLandingTenant()        // ?IsTenant — self-heals stale prefs
 
 ## Queues
 
-Jobs dispatched in a tenant context automatically restore that context on the worker. Covers jobs, closures, mailables, notifications, chains, and batches. After-commit jobs on the `sync` connection run after commit, in the tenant that dispatched them. `Tenancy::runFor($tenant, fn () => Job::dispatch())` dispatches the job in that tenant and returns `null`.
+Jobs dispatched in a tenant context automatically restore that context on the worker. Covers jobs, closures, mailables, notifications, chains, and batches. After-commit jobs on the `sync` connection run after commit, in the tenant that dispatched them. `Tenancy::runFor($tenant, fn () => Job::dispatch())` dispatches the job in that tenant and returns `null`; the same for a returned broadcast, or an array or collection of them. Never keep a pending dispatch inside another object past `runFor()`.
 
 To opt a job out:
 
@@ -216,6 +216,20 @@ To opt a job out:
 use UbayedTanvir\LaravelTenancy\Contracts\NotTenantAware;
 
 final class SendPlatformDigest implements ShouldQueue, NotTenantAware {}
+```
+
+### Work that runs later
+
+`defer()`, `app()->terminating()` callbacks and after-response dispatches (jobs and batches) run as the tenant they were registered under, in requests, commands and jobs, including inside `Tenancy::runFor()`. Don't re-fetch or re-bind the tenant inside them.
+
+- `runFor()` starts isolated, even inside `Tenancy::crossTenant()`. Call `crossTenant()` inside the callback when it truly needs every tenant.
+- In a tenant request, `route()` fills the tenant parameter for whichever tenant is bound, including inside `runFor()`.
+- Transaction callbacks (`DB::afterCommit()`, `afterRollBack()`, after-commit listeners and model events) and `Event::defer()` follow the tenant bound when they run. Open the transaction, or call `Event::defer()`, inside `runFor()`:
+
+```php
+Tenancy::runFor($team, fn () => DB::transaction(function () use ($invoice) {
+    $invoice->markPaid();                       // after-commit events run as $team
+}));
 ```
 
 ## Cache
