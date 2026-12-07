@@ -9,8 +9,12 @@ use UbayedTanvir\LaravelTenancy\Contracts\NotTenantAware;
 use UbayedTanvir\LaravelTenancy\TenancyManager;
 
 /**
- * The sync queue, with after-commit jobs run in the tenant that
- * dispatched them.
+ * The sync queue, with jobs run in the tenant that dispatched them and
+ * the caller's context given back afterwards.
+ *
+ * Each job runs isolated from the caller's crossTenant(). Once it has
+ * finished, failed() included, the caller's tenant and crossTenant() are
+ * restored, whatever the job bound or ended.
  *
  * Laravel runs an after-commit sync job, and builds its payload, only
  * when the transaction commits. By then runFor() may have restored
@@ -50,5 +54,21 @@ final class TenantSyncQueue extends SyncQueue
         );
 
         return null;
+    }
+
+    /**
+     * @param  string  $job
+     * @param  mixed  $data
+     * @param  string|null  $queue
+     * @return int
+     */
+    protected function executeJob($job, $data = '', $queue = null) // @pest-ignore-type
+    {
+        $tenancyManager = resolve(TenancyManager::class);
+
+        return $tenancyManager->runWithin(
+            $tenancyManager->current(),
+            fn (): int => parent::executeJob($job, $data, $queue),
+        );
     }
 }

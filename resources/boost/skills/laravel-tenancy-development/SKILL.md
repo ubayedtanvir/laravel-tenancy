@@ -210,6 +210,19 @@ $user->resolveLandingTenant()        // ?IsTenant — self-heals stale prefs
 
 Jobs dispatched in a tenant context automatically restore that context on the worker. Covers jobs, closures, mailables, notifications, chains, and batches. After-commit jobs on the `sync` connection run after commit, in the tenant that dispatched them. `Tenancy::runFor($tenant, fn () => Job::dispatch())` dispatches the job in that tenant and returns `null`; the same for a returned broadcast, or an array or collection of them. Never keep a pending dispatch inside another object past `runFor()`.
 
+A job keeps its tenant until it's done, `failed()` included. `sync`, `deferred` and `background` jobs run isolated from any surrounding `crossTenant()`, and the caller gets its own tenant back afterwards. A job whose tenant was deleted never runs `handle()`; it fails with `TenantNoLongerExists`, which a `sync` dispatch throws.
+
+Unique job locks, `WithoutOverlapping` and `RateLimited` keys are shared across tenants. Include the tenant:
+
+```php
+public function uniqueId(): string
+{
+    return Tenancy::id().':'.$this->index;
+}
+```
+
+`Concurrency::run()`/`defer()` closures start in a fresh process with no tenant. Wrap the body: `fn () => Tenancy::runFor($team, fn () => Invoice::count())`.
+
 To opt a job out:
 
 ```php
