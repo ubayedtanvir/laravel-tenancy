@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-07
+
 ### Fixed
 - A job on the `sync` connection ended the caller's tenant when it finished, so the rest of the request ran with no tenant: strict mode threw, and lenient mode read and wrote every tenant. The caller now gets its tenant back, even if the job switched or ended it.
 - A `sync` job dispatched inside `Tenancy::crossTenant()` ran, and ran `failed()`, with access to every tenant. `sync` jobs now always run isolated, and the caller's `crossTenant()` is still active afterwards.
