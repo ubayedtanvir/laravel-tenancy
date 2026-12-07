@@ -8,9 +8,11 @@ use Illuminate\Cache\Repository as CacheRepository;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Queue\Events\JobAttempted;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Defer\DeferredCallbackCollection;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\ServiceProvider;
 use UbayedTanvir\LaravelTenancy\Cache\TenantCache;
@@ -28,6 +30,7 @@ use UbayedTanvir\LaravelTenancy\Http\Middleware\RecordsCurrentTenant;
 use UbayedTanvir\LaravelTenancy\Http\Middleware\RedirectToCurrentTenant;
 use UbayedTanvir\LaravelTenancy\Http\Middleware\RequireExplicitSwitch;
 use UbayedTanvir\LaravelTenancy\Http\Middleware\RequireTenant;
+use UbayedTanvir\LaravelTenancy\Support\TenantBackgroundConnector;
 use UbayedTanvir\LaravelTenancy\Support\TenantDeferredCallbacks;
 use UbayedTanvir\LaravelTenancy\Support\TenantQueueBinder;
 use UbayedTanvir\LaravelTenancy\Support\TenantSyncConnector;
@@ -42,6 +45,8 @@ final class TenancyServiceProvider extends ServiceProvider
 
         $this->app->scoped(EloquentTenantRepository::class);
         $this->app->alias(EloquentTenantRepository::class, TenantRepository::class);
+
+        $this->app->singleton(TenantQueueBinder::class);
 
         $this->app->scoped(TenantResolver::class, fn (Application $application): TenantResolver => new ResolverFactory($application)->make());
 
@@ -101,16 +106,17 @@ final class TenancyServiceProvider extends ServiceProvider
 
     private function registerQueueHooks(): void
     {
-        $tenantQueueBinder = new TenantQueueBinder;
+        $tenantQueueBinder = $this->app->make(TenantQueueBinder::class);
 
         Queue::createPayloadUsing(fn (): array => $tenantQueueBinder->payload());
         Queue::before(fn (JobProcessing $jobProcessing) => $tenantQueueBinder->restore($jobProcessing));
-        Queue::after(fn () => $tenantQueueBinder->reset());
-        Queue::failing(fn () => $tenantQueueBinder->reset());
-        Queue::exceptionOccurred(fn () => $tenantQueueBinder->reset());
         Queue::looping(fn () => $tenantQueueBinder->reset());
 
+        // JobAttempted fires once a job is done, after failed() has run.
+        Event::listen(fn (JobAttempted $jobAttempted) => $tenantQueueBinder->finish($jobAttempted));
+
         Queue::extend('sync', fn (): TenantSyncConnector => new TenantSyncConnector);
+        Queue::extend('background', fn (): TenantBackgroundConnector => new TenantBackgroundConnector);
     }
 
     private function registerCacheMacro(): void

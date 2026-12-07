@@ -277,6 +277,31 @@ A job dispatched inside `Tenancy::runFor()` is stamped with that tenant, includi
 
 On the `sync` connection, a job that waits for the transaction to commit (`afterCommit()`, `ShouldQueueAfterCommit`, or `'after_commit' => true`) runs once the transaction commits and never if it rolls back. It runs in the tenant that dispatched it, even if `runFor()` switched back before the commit.
 
+A job keeps its tenant until it's completely done, `failed()` included. Jobs that run in your own process (the `sync`, `deferred` and `background` connections) work the same way, isolated from any `Tenancy::crossTenant()` around the dispatch. When one finishes, your code is back in the tenant it was in, even if the job switched or ended it. A job whose tenant has since been deleted never runs `handle()`: it fails with `TenantNoLongerExists`, and a `sync` dispatch throws it to the caller.
+
+Unique jobs share one lock per job class and `uniqueId()` across all tenants, so one tenant's pending job would block another tenant's. Put the tenant in `uniqueId()`:
+
+```php
+final class RebuildSearchIndex implements ShouldQueue, ShouldBeUnique
+{
+    public function uniqueId(): string
+    {
+        return Tenancy::id().':'.$this->index;
+    }
+}
+```
+
+The same goes for any key a job builds itself, such as one passed to `WithoutOverlapping` or `RateLimited`.
+
+`Concurrency::run()` and `Concurrency::defer()` run each closure in a fresh process with no tenant. Bind it inside the closure:
+
+```php
+[$invoices, $orders] = Concurrency::run([
+    fn () => Tenancy::runFor($team, fn () => Invoice::count()),
+    fn () => Tenancy::runFor($team, fn () => Order::count()),
+]);
+```
+
 If a job shouldn't be tenant-aware, mark it:
 
 ```php

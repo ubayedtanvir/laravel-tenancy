@@ -61,7 +61,8 @@ $table->currentTenant();       // nullable, nullOnDelete (for landing preference
 - **Resolve from header:** `HeaderTenantResolver` reads `X-Tenant`.
 - **Chain resolvers:** pass an array in config; first non-null wins.
 - **Custom resolution:** `Tenancy::resolveUsing(fn (Request $r) => ...)`.
-- **Tenant-aware queues:** automatic — jobs dispatched in a tenant context restore it on the worker. Opt out with `NotTenantAware`.
+- **Tenant-aware queues:** automatic — jobs dispatched in a tenant context restore it on the worker and on `sync`, `deferred` and `background`, through `failed()`. Opt out with `NotTenantAware`.
+- **Tenant-scope job keys.** Put `Tenancy::id()` in `uniqueId()` and in `WithoutOverlapping`/`RateLimited` keys; wrap `Concurrency::run()` closures in `Tenancy::runFor()`.
 - **Later work keeps its tenant:** `defer()`, `app()->terminating()` and after-response dispatches run as the tenant they were registered under, including inside `Tenancy::runFor()`. Transaction callbacks and `Event::defer()` don't: open the transaction or call `Event::defer()` inside `runFor()`, not around it.
 - **Tenant-scoped cache:** `Cache::tenant()->remember('key', $ttl, fn () => ...)`.
 - **Pivot table with a tenant column:** use `HasTenantRelations` on the declaring model and `$this->belongsToManyInTenant(Role::class)->using(RoleUser::class)` (or `morphToManyInTenant()` / `morphedByManyInTenant()`). Same arguments as Laravel's. The pivot model uses `BelongsToTenant`.
