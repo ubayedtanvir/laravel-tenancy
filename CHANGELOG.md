@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-08
+
 ### Added
 - `CrossTenantAccessGranted` carries `$model`, the model whose scope lifted isolation (`null` for `Tenancy::crossTenant()`), and `$target`, the tenant given to `forTenant()`.
 
