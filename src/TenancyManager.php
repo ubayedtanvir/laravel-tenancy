@@ -18,6 +18,7 @@ use UbayedTanvir\LaravelTenancy\Events\CrossTenantAccessGranted;
 use UbayedTanvir\LaravelTenancy\Events\TenancyEnded;
 use UbayedTanvir\LaravelTenancy\Events\TenancyInitialized;
 use UbayedTanvir\LaravelTenancy\Exceptions\TenantContextMissing;
+use UbayedTanvir\LaravelTenancy\Support\TenantIdentity;
 use UbayedTanvir\LaravelTenancy\Support\TerminatingCallbacks;
 
 final class TenancyManager
@@ -101,9 +102,11 @@ final class TenancyManager
             return false;
         }
 
-        $key = $tenant instanceof IsTenant ? $tenant->getKey() : $tenant;
+        if ($tenant instanceof IsTenant) {
+            return TenantIdentity::same($this->isTenant, $tenant);
+        }
 
-        return (string) $this->isTenant->getKey() === (string) $key;
+        return (string) $this->isTenant->getKey() === (string) $tenant;
     }
 
     public function strictModeEnabled(): bool

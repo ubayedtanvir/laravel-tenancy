@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use UbayedTanvir\LaravelTenancy\Contracts\IsTenant;
 use UbayedTanvir\LaravelTenancy\Contracts\TenantMembership;
+use UbayedTanvir\LaravelTenancy\Support\TenantIdentity;
 
 /**
  * Tracks the user's last-active tenant as a landing preference.
@@ -25,9 +26,11 @@ trait TracksCurrentTenant
      */
     public function initializeTracksCurrentTenant(): void
     {
-        $this->mergeGuarded([
-            $this->getCurrentTenantColumn(),
-        ]);
+        // ['*'] already guards the column. Adding to it would leave every
+        // other column mass assignable.
+        if (! \in_array('*', $this->getGuarded(), strict: true)) {
+            $this->mergeGuarded([$this->getCurrentTenantColumn()]);
+        }
     }
 
     public function getCurrentTenantColumn(): string
@@ -137,12 +140,9 @@ trait TracksCurrentTenant
 
     private function canAccessTenant(IsTenant $isTenant): bool
     {
-        if ($this instanceof IsTenant) {
-            $thisKey = $this->getKey();
-            $thatKey = $isTenant->getKey();
-
-            return \is_scalar($thisKey) && \is_scalar($thatKey)
-                && (string) $thisKey === (string) $thatKey;
+        // The tenant IS the user in single-user-per-tenant applications.
+        if ($this instanceof IsTenant && TenantIdentity::same($this, $isTenant)) {
+            return true;
         }
 
         return $this instanceof TenantMembership && $this->belongsToTenant($isTenant);

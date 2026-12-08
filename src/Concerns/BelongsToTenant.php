@@ -14,6 +14,7 @@ use LogicException;
 use UbayedTanvir\LaravelTenancy\Contracts\IsTenant;
 use UbayedTanvir\LaravelTenancy\Database\TenantQueryBuilder;
 use UbayedTanvir\LaravelTenancy\Database\TenantScope;
+use UbayedTanvir\LaravelTenancy\Events\CrossTenantAccessGranted;
 use UbayedTanvir\LaravelTenancy\Exceptions\CrossTenantWriteDenied;
 use UbayedTanvir\LaravelTenancy\Exceptions\TenantContextMissing;
 use UbayedTanvir\LaravelTenancy\Exceptions\TenantOwnershipImmutable;
@@ -109,7 +110,11 @@ trait BelongsToTenant
      */
     public function initializeBelongsToTenant(): void
     {
-        $this->mergeGuarded([$this->getTenantForeignKey()]);
+        // ['*'] already guards the column. Adding to it would leave every
+        // other column mass assignable.
+        if (! \in_array('*', $this->getGuarded(), strict: true)) {
+            $this->mergeGuarded([$this->getTenantForeignKey()]);
+        }
     }
 
     public function getTenantForeignKey(): string
@@ -261,6 +266,8 @@ trait BelongsToTenant
             $query->removeTenancy();
         }
 
+        event(new CrossTenantAccessGranted(resolve(TenancyManager::class)->current(), static::class));
+
         return $builder->withoutGlobalScope(TenantScope::class);
     }
 
@@ -275,6 +282,12 @@ trait BelongsToTenant
 
         if (! \is_int($key) && ! \is_string($key)) {
             throw TenantContextMissing::forModel(static::class);
+        }
+
+        $tenancyManager = resolve(TenancyManager::class);
+
+        if (! $tenancyManager->is($key)) {
+            event(new CrossTenantAccessGranted($tenancyManager->current(), static::class, $key));
         }
 
         $this->bindQueryToTenant($builder, $key);
