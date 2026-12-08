@@ -133,7 +133,7 @@ Tenancy::resolveUsing(fn (Request $r) => Team::where('api_key', $r->bearerToken(
 
 ## Cross-Tenant Queries
 
-Always explicit. Every call dispatches `CrossTenantAccessGranted`:
+Always explicit. Every call dispatches `CrossTenantAccessGranted` (`forTenant()` only for a tenant other than the current one). The event carries `$tenant` (current), `$model` (`null` for `crossTenant()`) and `$target` (the `forTenant()` argument):
 
 ```php
 Tenancy::crossTenant(fn () => Invoice::count());

@@ -131,7 +131,7 @@ final class Invoice extends Model
 }
 ```
 
-This adds a global scope, auto-stamps the tenant on create, guards the column against mass assignment, throws on cross-tenant writes, and makes the tenant column immutable. It also gives you `acrossTenants()` and `forTenant($tenant)` scopes.
+This adds a global scope, auto-stamps the tenant on create, guards the column against mass assignment (a model left with Laravel's default `$guarded = ['*']` stays fully guarded), throws on cross-tenant writes, and makes the tenant column immutable. It also gives you `acrossTenants()` and `forTenant($tenant)` scopes.
 
 ### 3. Migration
 
@@ -211,7 +211,19 @@ Invoice::query()->forTenant($otherTeam)->get();
 Invoice::query()->acrossTenants()->count();
 ```
 
-`Tenancy::crossTenant()` dispatches a `CrossTenantAccessGranted` event, so you can log or audit it. The `acrossTenants()` and `forTenant()` scopes don't dispatch it. Either way, `grep -rn 'crossTenant\|acrossTenants\|forTenant' app/` gives you a full list of every place isolation is relaxed.
+Each of them dispatches a `CrossTenantAccessGranted` event, so you can log or audit it. `forTenant()` dispatches it only when you pass a tenant other than the current one. The event carries the current tenant (`$tenant`), the model whose scope lifted isolation (`$model`, `null` for `crossTenant()`), and the tenant `forTenant()` was given (`$target`):
+
+```php
+Event::listen(function (CrossTenantAccessGranted $event) {
+    Log::notice('Cross-tenant access', [
+        'tenant' => $event->tenant?->getKey(),
+        'model' => $event->model,
+        'target' => $event->target,
+    ]);
+});
+```
+
+Either way, `grep -rn 'crossTenant\|acrossTenants\|forTenant' app/` gives you a full list of every place isolation is relaxed.
 
 ### How the tenant constraint is applied
 

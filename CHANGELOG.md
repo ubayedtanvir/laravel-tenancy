@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `CrossTenantAccessGranted` carries `$model`, the model whose scope lifted isolation (`null` for `Tenancy::crossTenant()`), and `$target`, the tenant given to `forTenant()`.
+
+### Fixed
+- `BelongsToTenant` and `TracksCurrentTenant` made every column of a model left with Laravel's default `$guarded = ['*']` mass assignable, except the tenant column, because adding that column to `['*']` stops Laravel treating the model as fully guarded. Such a model now stays fully guarded.
+- `tenant.member` (`EnsureTenantMember`) and `resolveLandingTenant()` treated a user implementing `IsTenant` as the tenant whenever their keys matched, so user 7 passed the membership check for team 7. The user is now the tenant only when it is the same record (same table and connection), and otherwise falls through to the membership check. `Tenancy::is($tenant)` compares records the same way.
+- The `acrossTenants()` and `forTenant()` scopes lifted tenant isolation without dispatching `CrossTenantAccessGranted`. They now dispatch it, `forTenant()` only for a tenant other than the current one.
+
 ## [0.4.1] - 2026-12-07
 
 ### Fixed
