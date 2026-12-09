@@ -32,6 +32,7 @@ return [
         // only used for plain-string keys
         'key_length' => 36,
 
+        // the column tenants are looked up and linked by
         // null => $tenant->getRouteKeyName()
         'route_key' => null,
     ],

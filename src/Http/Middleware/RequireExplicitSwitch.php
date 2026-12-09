@@ -44,7 +44,7 @@ final readonly class RequireExplicitSwitch
         $parameter = config('tenancy.route_parameter', 'tenant');
 
         return to_route(\is_string($route) ? $route : 'tenant.switch.confirm', [
-            (\is_string($parameter) ? $parameter : 'tenant') => $isTenant->getRouteKey(),
+            (\is_string($parameter) ? $parameter : 'tenant') => $this->tenancyManager->routeKeyFor($isTenant),
         ]);
     }
 }

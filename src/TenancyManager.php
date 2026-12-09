@@ -17,7 +17,9 @@ use UbayedTanvir\LaravelTenancy\Contracts\IsTenant;
 use UbayedTanvir\LaravelTenancy\Events\CrossTenantAccessGranted;
 use UbayedTanvir\LaravelTenancy\Events\TenancyEnded;
 use UbayedTanvir\LaravelTenancy\Events\TenancyInitialized;
+use UbayedTanvir\LaravelTenancy\Exceptions\TenancyException;
 use UbayedTanvir\LaravelTenancy\Exceptions\TenantContextMissing;
+use UbayedTanvir\LaravelTenancy\Support\TenancySettings;
 use UbayedTanvir\LaravelTenancy\Support\TenantIdentity;
 use UbayedTanvir\LaravelTenancy\Support\TerminatingCallbacks;
 
@@ -29,10 +31,7 @@ final class TenancyManager
 
     private int $crossTenantDepth = 0;
 
-    /** @var (Closure(Request): (IsTenant|null))|null */
-    private ?Closure $customResolver = null;
-
-    private ?bool $queueTenantAware = null;
+    public function __construct(private readonly TenancySettings $tenancySettings) {}
 
     public function initialize(IsTenant $isTenant): void
     {
@@ -248,7 +247,7 @@ final class TenancyManager
             return;
         }
 
-        URL::defaults([$parameter => $this->isTenant?->getRouteKey()]);
+        URL::defaults([$parameter => $this->isTenant instanceof IsTenant ? $this->routeKeyFor($this->isTenant) : null]);
     }
 
     public function foreignKeyFor(Model $model): string
@@ -286,7 +285,7 @@ final class TenancyManager
      */
     public function resolveUsing(Closure $callback): void
     {
-        $this->customResolver = $callback;
+        $this->tenancySettings->resolver = $callback;
     }
 
     /**
@@ -294,7 +293,7 @@ final class TenancyManager
      */
     public function customResolver(): ?Closure
     {
-        return $this->customResolver;
+        return $this->tenancySettings->resolver;
     }
 
     /**
@@ -302,12 +301,50 @@ final class TenancyManager
      */
     public function shouldQueueBeTenantAware(bool $value = true): void
     {
-        $this->queueTenantAware = $value;
+        $this->tenancySettings->queueTenantAware = $value;
     }
 
     public function queueTenantAware(): bool
     {
-        return $this->queueTenantAware ?? config()->boolean('tenancy.queue.tenant_aware', default: true);
+        return $this->tenancySettings->queueTenantAware ?? config()->boolean('tenancy.queue.tenant_aware', default: true);
+    }
+
+    /**
+     * Get the column that identifies a tenant in URLs and headers.
+     */
+    public function routeKeyName(): string
+    {
+        return $this->configuredRouteKeyName() ?? $this->tenantModel()->getRouteKeyName();
+    }
+
+    /**
+     * Get the value that identifies the given tenant in URLs and headers.
+     *
+     * Read from tenancy.tenant.route_key, the column tenants are looked up
+     * by, so a URL built for a tenant always resolves back to that tenant.
+     */
+    public function routeKeyFor(IsTenant $isTenant): string
+    {
+        $value = $isTenant instanceof Model
+            ? $isTenant->getAttribute($this->configuredRouteKeyName() ?? $isTenant->getRouteKeyName())
+            : $isTenant->getRouteKey();
+
+        if (! \is_int($value) && ! \is_string($value)) {
+            throw new TenancyException(\sprintf(
+                'Tenant [%s] has no route key. Load the [%s] column.',
+                $isTenant->getKey(),
+                $this->configuredRouteKeyName() ?? $isTenant->getRouteKeyName(),
+            ));
+        }
+
+        return (string) $value;
+    }
+
+    private function configuredRouteKeyName(): ?string
+    {
+        $configured = config('tenancy.tenant.route_key');
+
+        return \is_string($configured) && $configured !== '' ? $configured : null;
     }
 
     public function foreignKey(): string

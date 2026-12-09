@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `Tenancy::routeKeyName()` and `Tenancy::routeKeyFor($tenant)` return the column and value that identify a tenant in URLs, from `tenancy.tenant.route_key`.
+
+### Fixed
+- Responses whose tenant a header could choose (`HeaderTenantResolver`, alone or in a chain) didn't vary on that header, so a shared cache keyed on the URL could serve one tenant's response to another. The package now adds the tenant header to `Vary`, merged into a single header line so `HandlePrecognitiveRequests` keeps it.
+- Tenant URL defaults, the landing redirect, the switch-confirmation redirect and route-key cache eviction used the model's route key instead of `tenancy.tenant.route_key`, the column tenants are looked up by. With the two set differently, links could lead to another tenant, and evicting a tenant with an integer route key threw a `TypeError`.
+- Route-model binding could run before `IdentifyTenant`, `RequireTenant` and `EnsureTenantMember`, letting a non-member tell unknown tenants and records from existing ones. The package now places them ahead of `SubstituteBindings` in the middleware priority.
+- `EnsureTenantMember` left the tenant bound while a non-member's 404 rendered. It now ends the tenant first, so the 404 renders as it does for an unknown tenant.
+- The `Tenancy::resolveUsing()` closure and `Tenancy::shouldQueueBeTenantAware()` were lost when queue workers or Octane flushed scoped instances, silently falling back to the configured resolver. They are now kept for the life of the process.
+- The documented API-key resolver bound a request with no key to a tenant with no key. The README and Boost skill now return `null` for a missing key and look up hashed keys.
+
 ## [0.5.0] - 2026-12-08
 
 ### Added

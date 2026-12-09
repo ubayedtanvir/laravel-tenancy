@@ -30,4 +30,15 @@ final readonly class ChainTenantResolver implements TenantResolver
 
         return null;
     }
+
+    /**
+     * Determine if the chain contains a resolver of the given class.
+     *
+     * @param  class-string<TenantResolver>  $class
+     */
+    public function contains(string $class): bool
+    {
+        return array_any($this->resolvers, fn (TenantResolver $resolver): bool => $resolver instanceof $class
+            || ($resolver instanceof self && $resolver->contains($class)));
+    }
 }

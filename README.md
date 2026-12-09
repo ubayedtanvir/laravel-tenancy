@@ -163,6 +163,8 @@ Schema::create('invoices', function (Blueprint $table) {
 
 Or with the aliases the package registers: `['tenant', 'tenant.required', 'tenant.member']`.
 
+The package adds these three to Laravel's middleware priority, ahead of `SubstituteBindings`, so the tenant is resolved and non-members are refused before route-model binding runs, even though the `web` group comes first. If you replace the priority list with `$middleware->priority([...])`, keep them before `SubstituteBindings`.
+
 ### 5. Routes
 
 ```php
@@ -191,11 +193,26 @@ Three resolvers ship out of the box:
 ],
 ```
 
-For anything custom:
+For anything custom, register a closure in a service provider's `boot()` method. It's kept for the life of the process, across queue jobs and Octane requests:
 
 ```php
-Tenancy::resolveUsing(fn (Request $r) => Team::where('api_key', $r->bearerToken())->first());
+// app/Providers/AppServiceProvider.php, in boot()
+Tenancy::resolveUsing(function (Request $request) {
+    $token = $request->bearerToken();
+
+    // Never query with a missing key: where('api_key_hash', null)
+    // matches every tenant that has no key.
+    if (blank($token)) {
+        return null;
+    }
+
+    return Team::firstWhere('api_key_hash', hash('sha256', $token));
+});
 ```
+
+Store API keys hashed, as above, and look tenants up by the hash.
+
+When a header can choose the tenant (`HeaderTenantResolver`, alone or in a chain), the package adds the tenant header to the response's `Vary` header. A custom resolver is yours to describe: if it reads a header, add it to `Vary` yourself.
 
 ---
 
@@ -581,7 +598,7 @@ The same applies to static properties and to values captured in the constructor 
 When a request has no tenant, or the user isn't a member, the package returns a plain 404. That's deliberate: an unknown tenant and one you can't access must look identical, or the response tells an outsider which tenants exist. Keep it that way in your exception handling:
 
 - Don't turn tenant 404s into a redirect with a flash message, or give them their own page. Any difference from your normal 404 gives away which tenants exist.
-- Keep your error pages tenant-agnostic. Don't read the current tenant, query tenant-scoped models, or call `route()` for a tenant route without passing the tenant explicitly.
+- Keep your error pages tenant-agnostic. Don't read the current tenant, query tenant-scoped models, or call `route()` for a tenant route without passing the tenant explicitly. `tenant.member` ends the tenant before it throws, so a non-member's 404 renders with no tenant, as an unknown tenant's does.
 
 ### Rate-limit tenant routes if tenant keys are private
 
@@ -599,7 +616,8 @@ Another option is unguessable route keys, such as UUIDs or ULIDs (`tenancy.tenan
 
 With `HeaderTenantResolver`, one URL serves a different tenant for each value of the tenant header (`tenancy.header`, `X-Tenant` by default). A shared cache, such as a CDN, reverse proxy or `Cache-Control: public` response, keys on the URL. Unless it also keys on the header, it can serve one tenant's response to another.
 
-- Send header-resolved responses as `Cache-Control: private` or `no-store`. If you must cache them publicly, send `Vary: X-Tenant` (or your configured header).
+- The package sends `Vary: X-Tenant` (or your configured header) on every response when a header can choose the tenant, merged into any `Vary` your app sets. A cache that honours `Vary` keeps one copy per tenant.
+- Still prefer `Cache-Control: private` or `no-store` for header-resolved responses, since not every cache honours `Vary`.
 - Make your proxy drop request headers with underscores in their names. PHP reads `X-Tenant` and `X_Tenant` as the same header, but a cache may treat them as different names, and then `Vary: X-Tenant` doesn't cover `X_Tenant`. nginx drops such headers by default, so leave `underscores_in_headers` off. Apache 2.4 also keeps them out of PHP's environment by default.
 
 ### Impersonating users

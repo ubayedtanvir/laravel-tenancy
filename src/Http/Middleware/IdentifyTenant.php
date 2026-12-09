@@ -15,6 +15,8 @@ use UbayedTanvir\LaravelTenancy\Contracts\IsTenant;
 use UbayedTanvir\LaravelTenancy\Contracts\TenantResolver;
 use UbayedTanvir\LaravelTenancy\Events\TenantResolutionFailed;
 use UbayedTanvir\LaravelTenancy\Exceptions\TenancyException;
+use UbayedTanvir\LaravelTenancy\Resolvers\ChainTenantResolver;
+use UbayedTanvir\LaravelTenancy\Resolvers\HeaderTenantResolver;
 use UbayedTanvir\LaravelTenancy\Support\TerminatingCallbacks;
 use UbayedTanvir\LaravelTenancy\TenancyManager;
 
@@ -59,7 +61,7 @@ final readonly class IdentifyTenant
         if ($tenant === null) {
             event(new TenantResolutionFailed($request));
 
-            return $next($request);
+            return $this->varyOnTenantHeader($next($request), $custom);
         }
 
         $request->attributes->set(self::TERMINATING, [$tenant, TerminatingCallbacks::count()]);
@@ -72,9 +74,9 @@ final readonly class IdentifyTenant
             $route->setParameter($parameter, $tenant);
         }
 
-        URL::defaults([$parameter => $tenant->getRouteKey()]);
+        URL::defaults([$parameter => $this->tenancyManager->routeKeyFor($tenant)]);
 
-        return $next($request);
+        return $this->varyOnTenantHeader($next($request), $custom);
     }
 
     /**
@@ -94,6 +96,41 @@ final readonly class IdentifyTenant
         }
 
         $this->tenancyManager->end();
+    }
+
+    /**
+     * When the tenant header can choose the tenant, the response depends on
+     * it, so a shared cache must key on it too. Path-only resolution adds
+     * nothing; a custom resolver must set its own Vary.
+     */
+    private function varyOnTenantHeader(Response $response, ?Closure $custom): Response
+    {
+        if ($custom instanceof Closure || ! $this->readsTenantHeader()) {
+            return $response;
+        }
+
+        $header = config('tenancy.header', 'X-Tenant');
+        $header = \is_string($header) ? $header : 'X-Tenant';
+
+        $vary = array_values(array_filter($response->getVary(), \is_string(...)));
+        $lowercase = array_map(strtolower(...), $vary);
+
+        if (\in_array('*', $vary, strict: true) || \in_array(strtolower($header), $lowercase, strict: true)) {
+            return $response;
+        }
+
+        // One header line: HandlePrecognitiveRequests rebuilds Vary from the
+        // first line only, and would drop the tenant header from a second.
+        $response->setVary(implode(', ', [...$vary, $header]));
+
+        return $response;
+    }
+
+    private function readsTenantHeader(): bool
+    {
+        return $this->tenantResolver instanceof HeaderTenantResolver
+            || ($this->tenantResolver instanceof ChainTenantResolver
+                && $this->tenantResolver->contains(HeaderTenantResolver::class));
     }
 
     private function routeParameter(): string
