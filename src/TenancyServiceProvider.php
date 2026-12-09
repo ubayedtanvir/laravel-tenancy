@@ -6,10 +6,13 @@ namespace UbayedTanvir\LaravelTenancy;
 
 use Illuminate\Cache\Repository as CacheRepository;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Foundation\Http\Kernel;
 use Illuminate\Queue\Events\JobAttempted;
 use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Defer\DeferredCallbackCollection;
 use Illuminate\Support\Facades\Event;
@@ -30,6 +33,7 @@ use UbayedTanvir\LaravelTenancy\Http\Middleware\RecordsCurrentTenant;
 use UbayedTanvir\LaravelTenancy\Http\Middleware\RedirectToCurrentTenant;
 use UbayedTanvir\LaravelTenancy\Http\Middleware\RequireExplicitSwitch;
 use UbayedTanvir\LaravelTenancy\Http\Middleware\RequireTenant;
+use UbayedTanvir\LaravelTenancy\Support\TenancySettings;
 use UbayedTanvir\LaravelTenancy\Support\TenantBackgroundConnector;
 use UbayedTanvir\LaravelTenancy\Support\TenantDeferredCallbacks;
 use UbayedTanvir\LaravelTenancy\Support\TenantQueueBinder;
@@ -41,6 +45,7 @@ final class TenancyServiceProvider extends ServiceProvider
     {
         $this->mergeConfigFrom(__DIR__.'/../config/tenancy.php', 'tenancy');
 
+        $this->app->singleton(TenancySettings::class);
         $this->app->scoped(TenancyManager::class);
 
         $this->app->scoped(EloquentTenantRepository::class);
@@ -91,6 +96,19 @@ final class TenancyServiceProvider extends ServiceProvider
         $router->aliasMiddleware('tenant.record', RecordsCurrentTenant::class);
         $router->aliasMiddleware('tenant.landing', RedirectToCurrentTenant::class);
         $router->aliasMiddleware('tenant.strict-switch', RequireExplicitSwitch::class);
+
+        // Resolve the tenant and refuse non-members before route-model
+        // binding runs, so an unknown tenant, a tenant the user can't see
+        // and its records all answer with the same 404.
+        $this->callAfterResolving(HttpKernel::class, function (HttpKernel $httpKernel): void {
+            if (! $httpKernel instanceof Kernel) {
+                return;
+            }
+
+            foreach ([IdentifyTenant::class, RequireTenant::class, EnsureTenantMember::class] as $middleware) {
+                $httpKernel->addToMiddlewarePriorityBefore(SubstituteBindings::class, $middleware);
+            }
+        });
     }
 
     private function registerTenantCacheInvalidation(): void

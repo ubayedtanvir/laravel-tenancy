@@ -36,7 +36,10 @@ final readonly class EnsureTenantMember
             return $next($request);
         }
 
-        // 404, not 403. A 403 confirms the tenant exists.
+        // 404, not 403. A 403 confirms the tenant exists. The tenant is
+        // ended first, so the 404 renders exactly as for an unknown tenant.
+        $this->tenancyManager->end();
+
         throw new NotFoundHttpException;
     }
 }

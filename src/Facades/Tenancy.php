@@ -27,6 +27,8 @@ use UbayedTanvir\LaravelTenancy\TenancyManager;
  * @method static Closure|null customResolver()
  * @method static void shouldQueueBeTenantAware(bool $value = true)
  * @method static bool queueTenantAware()
+ * @method static string routeKeyName()
+ * @method static string routeKeyFor(IsTenant $tenant)
  * @method static string foreignKey()
  *
  * @see TenancyManager

@@ -125,10 +125,21 @@ Three built-in resolvers:
 ],
 ```
 
-Custom resolution in a service provider:
+Custom resolution in a service provider's `boot()` (kept for the life of the process, across queue jobs and Octane requests). Return `null` for a missing token before querying, and store API keys hashed:
 
 ```php
-Tenancy::resolveUsing(fn (Request $r) => Team::where('api_key', $r->bearerToken())->first());
+// app/Providers/AppServiceProvider.php, in boot()
+Tenancy::resolveUsing(function (Request $request) {
+    $token = $request->bearerToken();
+
+    // Never query with a missing key: where('api_key_hash', null)
+    // matches every tenant that has no key.
+    if (blank($token)) {
+        return null;
+    }
+
+    return Team::firstWhere('api_key_hash', hash('sha256', $token));
+});
 ```
 
 ## Cross-Tenant Queries
@@ -336,7 +347,7 @@ UUID or ULID route keys (`tenancy.tenant.route_key`) also work. Public slugs nee
 
 With `HeaderTenantResolver`, one URL returns a different tenant per tenant-header value (`tenancy.header`, `X-Tenant` by default).
 
-- Send `Cache-Control: private` or `no-store` on header-resolved responses. If they must be publicly cached, send `Vary` naming the tenant header.
+- The package adds the tenant header to `Vary` whenever a header can choose the tenant (not for `resolveUsing()` closures). Still prefer `Cache-Control: private` or `no-store` on header-resolved responses.
 - Keep the reverse proxy dropping header names with underscores (the nginx default; never enable `underscores_in_headers`). PHP reads `X_Tenant` as `X-Tenant`, but a cache may treat them as different names, and then `Vary: X-Tenant` doesn't cover the underscore spelling.
 
 ### Route parameters and scoped bindings

@@ -8,6 +8,7 @@ use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Support\Facades\Cache;
 use UbayedTanvir\LaravelTenancy\Contracts\IsTenant;
 use UbayedTanvir\LaravelTenancy\Contracts\TenantRepository;
+use UbayedTanvir\LaravelTenancy\TenancyManager;
 
 /**
  * Eloquent-backed tenant repository with route-key caching.
@@ -27,11 +28,7 @@ final class EloquentTenantRepository implements TenantRepository
 
         $model = TenantColumn::model();
         $keyName = $model->getKeyName();
-
-        $configuredRouteKey = config('tenancy.tenant.route_key');
-        $routeKey = \is_string($configuredRouteKey) && $configuredRouteKey !== ''
-            ? $configuredRouteKey
-            : $model->getRouteKeyName();
+        $routeKey = resolve(TenancyManager::class)->routeKeyName();
 
         // `false` caches the miss
         $cached = $this->store()->remember(
@@ -56,7 +53,7 @@ final class EloquentTenantRepository implements TenantRepository
 
     public function forget(IsTenant $isTenant): void
     {
-        $this->forgetByRouteKey($isTenant->getRouteKey());
+        $this->forgetByRouteKey(resolve(TenancyManager::class)->routeKeyFor($isTenant));
     }
 
     public function forgetByRouteKey(string $key): void

@@ -71,7 +71,7 @@ final class RunCommand extends Command
 
     private function runForTenant(IsTenant $isTenant, string $task): int
     {
-        $this->components->info(\sprintf('Running [%s] for tenant [%s]', $task, $isTenant->getRouteKey()));
+        $this->components->info(\sprintf('Running [%s] for tenant [%s]', $task, resolve(TenancyManager::class)->routeKeyFor($isTenant)));
 
         return $this->call($task);
     }
