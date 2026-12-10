@@ -21,6 +21,7 @@ final readonly class TenantCache
     public function __construct(
         private Repository $repository,
         private int|string $tenantId,
+        private ?string $version = null,
     ) {}
 
     public function get(string $key, mixed $default = null): mixed
@@ -92,6 +93,11 @@ final readonly class TenantCache
 
     private function key(string $key): string
     {
-        return config()->string('tenancy.cache.prefix').':'.$this->tenantId.':'.$key;
+        // `:` and `@` are encoded in the tenant key, so no two tenants
+        // share a namespace.
+        $namespace = rawurlencode((string) $this->tenantId)
+            .($this->version === null ? '' : '@'.$this->version);
+
+        return config()->string('tenancy.cache.prefix').':'.$namespace.':'.$key;
     }
 }

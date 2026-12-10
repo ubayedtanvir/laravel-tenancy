@@ -214,6 +214,8 @@ Store API keys hashed, as above, and look tenants up by the hash.
 
 When a header can choose the tenant (`HeaderTenantResolver`, alone or in a chain), the package adds the tenant header to the response's `Vary` header. A custom resolver is yours to describe: if it reads a header, add it to `Vary` yourself.
 
+The path and header resolvers cache which tenant a route key belongs to, in `tenancy.cache.store` for `tenancy.cache.ttl` seconds. A cached tenant is checked against the database before it's used, so a tenant deleted or renamed outside Eloquent is never served from the cache. Unknown keys aren't cached, and keys over 255 characters are refused without a query.
+
 ---
 
 ## Cross-Tenant Queries
@@ -306,7 +308,7 @@ A job dispatched inside `Tenancy::runFor()` is stamped with that tenant, includi
 
 On the `sync` connection, a job that waits for the transaction to commit (`afterCommit()`, `ShouldQueueAfterCommit`, or `'after_commit' => true`) runs once the transaction commits and never if it rolls back. It runs in the tenant that dispatched it, even if `runFor()` switched back before the commit.
 
-A job keeps its tenant until it's completely done, `failed()` included. Jobs that run in your own process (the `sync`, `deferred` and `background` connections) work the same way, isolated from any `Tenancy::crossTenant()` around the dispatch. When one finishes, your code is back in the tenant it was in, even if the job switched or ended it. A job whose tenant has since been deleted never runs `handle()`: it fails with `TenantNoLongerExists`, and a `sync` dispatch throws it to the caller.
+A job keeps its tenant until it's completely done, `failed()` included. Jobs that run in your own process (the `sync`, `deferred` and `background` connections) work the same way, isolated from any `Tenancy::crossTenant()` around the dispatch. When one finishes, your code is back in the tenant it was in, even if the job switched or ended it. A job whose tenant has since been deleted never runs `handle()`: it fails with `TenantNoLongerExists`, and a `sync` dispatch throws it to the caller. That holds even when a new tenant has since been created under the deleted tenant's key.
 
 Unique jobs share one lock per job class and `uniqueId()` across all tenants, so one tenant's pending job would block another tenant's. Put the tenant in `uniqueId()`:
 
@@ -371,8 +373,16 @@ Two kinds of later work follow the tenant bound when they run, so register them 
 Run any artisan command inside a tenant context:
 
 ```bash
-php artisan tenancy:run "cache:clear" --tenant=acme
-php artisan tenancy:run "cache:clear" --all
+php artisan tenancy:run "invoices:send-reminders" --tenant=acme
+php artisan tenancy:run "invoices:send-reminders" --all
+```
+
+The tenant is bound while the command runs, so its queries, `Cache::tenant()` calls and dispatched jobs are scoped to that tenant. Framework commands that act on a whole store aren't: `tenancy:run "cache:clear" --tenant=acme` still clears the entire cache, for every tenant.
+
+After restoring or importing the tenants table, run `tenancy:flush`. It forgets every cached tenant lookup and `Cache::tenant()` value, and leaves the rest of the cache alone. `migrate:fresh` and `migrate:refresh` do the same for you:
+
+```bash
+php artisan tenancy:flush
 ```
 
 For your own commands, there's a trait:
@@ -411,6 +421,8 @@ The trait adds `--tenant`, `--all`, and `--continue-on-error` options automatica
 Cache::tenant()->remember('kpis', 300, fn () => $this->computeKpis());
 Cache::get('feature-flags');   // still global
 ```
+
+A tenant created under the key of a deleted tenant, such as a reused string key or an id handed out again, starts with an empty `Cache::tenant()`. The package only sees deletions made through the model, so delete tenants with `$team->delete()` rather than a query. Your own tables keyed by tenant (`$table->tenantKey()`) aren't cleared: remove their rows when you delete a tenant.
 
 ---
 

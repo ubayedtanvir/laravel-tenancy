@@ -29,6 +29,8 @@ final class TenantQueueBinder
 {
     public const string KEY = 'tenant_id';
 
+    public const string INCARNATION = 'tenant_incarnation';
+
     private bool $dispatchingAfterResponsesHeld = false;
 
     private int|string|null $stamp = null;
@@ -46,7 +48,15 @@ final class TenantQueueBinder
 
         $id = $this->stamp ?? $tenancyManager->id();
 
-        return $id === null ? [] : [self::KEY => $id];
+        if ($id === null) {
+            return [];
+        }
+
+        $incarnation = resolve(TenantIncarnations::class)->of($id);
+
+        return $incarnation === null
+            ? [self::KEY => $id]
+            : [self::KEY => $id, self::INCARNATION => $incarnation];
     }
 
     /**
@@ -78,7 +88,8 @@ final class TenantQueueBinder
             return;
         }
 
-        $id = $jobProcessing->job->payload()[self::KEY] ?? null;
+        $payload = $jobProcessing->job->payload();
+        $id = $payload[self::KEY] ?? null;
 
         if (! \is_int($id) && ! \is_string($id)) {
             return;   // legitimately tenant-less
@@ -86,7 +97,8 @@ final class TenantQueueBinder
 
         $tenant = resolve(TenantRepository::class)->findByKey($id);
 
-        if ($tenant === null) {
+        // A tenant created later under the same key is a different tenant.
+        if ($tenant === null || ($payload[self::INCARNATION] ?? null) !== resolve(TenantIncarnations::class)->of($id)) {
             // failed() must not run in whatever tenant happens to be bound.
             $tenancyManager->end();
 

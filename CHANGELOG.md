@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `php artisan tenancy:flush` forgets every cached tenant lookup and `Cache::tenant()` value, for when the tenants table is restored or imported. `migrate:fresh` and `migrate:refresh` now do the same automatically.
+
+### Fixed
+- `Cache::tenant()` keys didn't escape the tenant id, so tenants `acme` and `acme:x` could read each other's values. The id is now URL-encoded; integer ids and plain string ids keep their keys.
+- A tenant created under a deleted tenant's key, such as a reused string key or an id handed out again, read the deleted tenant's `Cache::tenant()` values and ran its pending queued jobs. Deleting a tenant through the model now gives its successor a fresh `Cache::tenant()` namespace, and the deleted tenant's jobs fail with `TenantNoLongerExists`.
+- A cached route-key lookup was trusted without checking the database, so after `migrate:fresh`, or a tenant deleted or renamed by a query, tenant pages returned 404 or served the wrong tenant until the cache expired. A cached tenant is now checked before it's used, and a stale entry is dropped.
+- Every unknown route key was cached as a miss for the full TTL, and every spelling the database treats as equal (`01` for `1`, or another letter case) got its own entry. Misses are no longer cached, only a tenant's own route key is, and keys over 255 characters are refused before any query.
+- The README and Boost skill showed `tenancy:run "cache:clear" --tenant=acme`, which clears the whole cache store, not one tenant's. The example now runs an app command, and the docs say store-wide commands aren't scoped.
+
 ## [0.6.0] - 2026-12-09
 
 ### Added

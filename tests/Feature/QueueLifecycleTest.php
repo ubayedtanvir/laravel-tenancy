@@ -281,6 +281,40 @@ describe('worker jobs', function (): void {
             ->and(Tenancy::initialized())->toBeFalse();
     });
 
+    it("refuses a deleted tenant's job once another tenant has its key", function (): void {
+        Tenancy::runFor($this->a, fn () => dispatch(new LifecycleJob)->onConnection('database'));
+
+        $id = $this->a->getKey();
+        $this->a->delete();
+        $successor = Tenant::query()->create(['id' => $id, 'slug' => 'successor']);
+
+        Artisan::call('queue:work', ['connection' => 'database', '--once' => true, '--stop-when-empty' => true, '--tries' => 1]);
+
+        expect(TenantProbe::$seen)->not->toHaveKey('handle')
+            ->and(TenantProbe::$seen['failed'])->toBe(['tenant' => null, 'cross' => false])
+            ->and(DB::table('failed_jobs')->value('exception'))->toContain(TenantNoLongerExists::class);
+
+        // The new tenant's own jobs run.
+        TenantProbe::reset();
+        Tenancy::runFor($successor, fn () => dispatch(new LifecycleJob)->onConnection('database'));
+
+        Artisan::call('queue:work', ['connection' => 'database', '--once' => true, '--stop-when-empty' => true]);
+
+        expect(TenantProbe::tenant('handle'))->toBe($id);
+    });
+
+    it('leaves the payload as it was for a tenant whose key was never reused', function (): void {
+        Tenancy::runFor($this->a, fn () => dispatch(new LifecycleJob)->onConnection('database'));
+
+        $payload = json_decode((string) DB::table('jobs')->value('payload'), associative: true);
+
+        Artisan::call('queue:work', ['connection' => 'database', '--once' => true, '--stop-when-empty' => true]);
+
+        expect($payload)->toHaveKey(TenantQueueBinder::KEY)
+            ->and($payload)->not->toHaveKey(TenantQueueBinder::INCARNATION)
+            ->and(TenantProbe::tenant('handle'))->toBe($this->a->getKey());
+    });
+
     it('ends the tenant after a successful job', function (): void {
         Tenancy::runFor($this->a, fn () => dispatch(new LifecycleJob)->onConnection('database'));
 

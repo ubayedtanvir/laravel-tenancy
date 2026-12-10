@@ -64,9 +64,10 @@ $table->currentTenant();       // nullable, nullOnDelete (for landing preference
 - **Tenant-aware queues:** automatic — jobs dispatched in a tenant context restore it on the worker and on `sync`, `deferred` and `background`, through `failed()`. Opt out with `NotTenantAware`.
 - **Tenant-scope job keys.** Put `Tenancy::id()` in `uniqueId()` and in `WithoutOverlapping`/`RateLimited` keys; wrap `Concurrency::run()` closures in `Tenancy::runFor()`.
 - **Later work keeps its tenant:** `defer()`, `app()->terminating()` and after-response dispatches run as the tenant they were registered under, including inside `Tenancy::runFor()`. Transaction callbacks and `Event::defer()` don't: open the transaction or call `Event::defer()` inside `runFor()`, not around it.
-- **Tenant-scoped cache:** `Cache::tenant()->remember('key', $ttl, fn () => ...)`.
+- **Tenant-scoped cache:** `Cache::tenant()->remember('key', $ttl, fn () => ...)`. A tenant re-created under a deleted tenant's key starts empty; delete tenants through the model, not a query.
+- **Reset tenant caches:** `migrate:fresh`/`migrate:refresh` do it automatically; after a restore or import, run `php artisan tenancy:flush`. Don't reach for `cache:clear`.
 - **Pivot table with a tenant column:** use `HasTenantRelations` on the declaring model and `$this->belongsToManyInTenant(Role::class)->using(RoleUser::class)` (or `morphToManyInTenant()` / `morphedByManyInTenant()`). Same arguments as Laravel's. The pivot model uses `BelongsToTenant`.
-- **Run artisan in tenant context:** `php artisan tenancy:run "cache:clear" --tenant=acme`.
+- **Run artisan in tenant context:** `php artisan tenancy:run "invoices:send-reminders" --tenant=acme`. Commands that act on a whole store, like `cache:clear`, still affect every tenant.
 
 ### Common Pitfalls
 

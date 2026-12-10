@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
-use Illuminate\Support\Facades\Cache;
+use Illuminate\Cache\Events\ForgettingKey;
+use Illuminate\Cache\Events\KeyWritten;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use UbayedTanvir\LaravelTenancy\Database\EloquentTenantRepository;
 use UbayedTanvir\LaravelTenancy\Exceptions\TenancyException;
@@ -75,24 +77,38 @@ it('redirects to the switch confirmation by the configured route key', function 
 });
 
 it('forgets the cached lookup under the configured route key', function (): void {
+    $written = [];
+    $forgotten = [];
+
+    Event::listen(function (KeyWritten $keyWritten) use (&$written): void {
+        $written[] = $keyWritten->key;
+    });
+    Event::listen(function (ForgettingKey $forgettingKey) use (&$forgotten): void {
+        $forgotten[] = $forgettingKey->key;
+    });
+
     $repository = resolve(EloquentTenantRepository::class);
 
-    expect($repository->findByRouteKey('1')?->getKey())->toBe(1)
-        ->and(Cache::has('tenancy:key:1'))->toBeTrue();
+    expect($repository->findByRouteKey('1')?->getKey())->toBe(1);
 
     $repository->forget($this->a);
 
-    expect(Cache::has('tenancy:key:1'))->toBeFalse();
+    expect($written)->toHaveCount(1)
+        ->and($forgotten)->toBe($written);
 });
 
 it('forgets a tenant whose route key is an integer', function (): void {
     config(['tenancy.tenant.route_key' => null]);
 
-    Cache::put('tenancy:key:5', 5);
+    $forgotten = [];
+
+    Event::listen(function (ForgettingKey $forgettingKey) use (&$forgotten): void {
+        $forgotten[] = $forgettingKey->key;
+    });
 
     resolve(EloquentTenantRepository::class)->forget(new BigintTenant(['id' => 5]));
 
-    expect(Cache::has('tenancy:key:5'))->toBeFalse();
+    expect($forgotten)->toHaveCount(1);
 });
 
 it('falls back to the model route key when none is configured', function (): void {
