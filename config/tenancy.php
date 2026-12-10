@@ -89,6 +89,7 @@ return [
     |--------------------------------------------------------------------------
     |
     | Used by the tenant repository (caches route-key => id) and Cache::tenant().
+    | Run `php artisan tenancy:flush` after restoring the tenants table.
     |
     */
 

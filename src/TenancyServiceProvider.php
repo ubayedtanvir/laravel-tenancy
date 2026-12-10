@@ -8,6 +8,7 @@ use Illuminate\Cache\Repository as CacheRepository;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Events\DatabaseRefreshed;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Http\Kernel;
 use Illuminate\Queue\Events\JobAttempted;
@@ -20,6 +21,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\ServiceProvider;
 use UbayedTanvir\LaravelTenancy\Cache\TenantCache;
 use UbayedTanvir\LaravelTenancy\Console\AuditCommand;
+use UbayedTanvir\LaravelTenancy\Console\FlushCommand;
 use UbayedTanvir\LaravelTenancy\Console\InstallCommand;
 use UbayedTanvir\LaravelTenancy\Console\RunCommand;
 use UbayedTanvir\LaravelTenancy\Contracts\TenantRepository;
@@ -36,6 +38,7 @@ use UbayedTanvir\LaravelTenancy\Http\Middleware\RequireTenant;
 use UbayedTanvir\LaravelTenancy\Support\TenancySettings;
 use UbayedTanvir\LaravelTenancy\Support\TenantBackgroundConnector;
 use UbayedTanvir\LaravelTenancy\Support\TenantDeferredCallbacks;
+use UbayedTanvir\LaravelTenancy\Support\TenantIncarnations;
 use UbayedTanvir\LaravelTenancy\Support\TenantQueueBinder;
 use UbayedTanvir\LaravelTenancy\Support\TenantSyncConnector;
 
@@ -48,6 +51,7 @@ final class TenancyServiceProvider extends ServiceProvider
         $this->app->singleton(TenancySettings::class);
         $this->app->scoped(TenancyManager::class);
 
+        $this->app->scoped(TenantIncarnations::class);
         $this->app->scoped(EloquentTenantRepository::class);
         $this->app->alias(EloquentTenantRepository::class, TenantRepository::class);
 
@@ -82,6 +86,7 @@ final class TenancyServiceProvider extends ServiceProvider
                 InstallCommand::class,
                 AuditCommand::class,
                 RunCommand::class,
+                FlushCommand::class,
             ]);
         }
     }
@@ -113,6 +118,9 @@ final class TenancyServiceProvider extends ServiceProvider
 
     private function registerTenantCacheInvalidation(): void
     {
+        // migrate:fresh and migrate:refresh reissue tenant keys.
+        Event::listen(fn (DatabaseRefreshed $databaseRefreshed) => resolve(TenantIncarnations::class)->refresh());
+
         $model = config('tenancy.tenant.model');
 
         if (! \is_string($model) || ! is_subclass_of($model, Model::class)) {
@@ -141,7 +149,9 @@ final class TenancyServiceProvider extends ServiceProvider
     {
         CacheRepository::macro('tenant', function (): TenantCache {
             /** @var CacheRepository $this */
-            return new TenantCache($this, resolve(TenancyManager::class)->idOrFail());
+            $id = resolve(TenancyManager::class)->idOrFail();
+
+            return new TenantCache($this, $id, resolve(TenantIncarnations::class)->cacheVersion($id));
         });
     }
 }

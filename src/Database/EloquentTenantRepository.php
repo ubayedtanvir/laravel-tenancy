@@ -8,40 +8,41 @@ use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Support\Facades\Cache;
 use UbayedTanvir\LaravelTenancy\Contracts\IsTenant;
 use UbayedTanvir\LaravelTenancy\Contracts\TenantRepository;
+use UbayedTanvir\LaravelTenancy\Exceptions\TenancyException;
+use UbayedTanvir\LaravelTenancy\Support\TenantIncarnations;
 use UbayedTanvir\LaravelTenancy\TenancyManager;
 
 /**
  * Eloquent-backed tenant repository with route-key caching.
+ *
+ * Only a tenant's own route key is cached, never a miss, and a cached
+ * tenant is checked against the database before it is returned.
  */
 final class EloquentTenantRepository implements TenantRepository
 {
+    /**
+     * Longer route keys are refused before any query or cache write.
+     */
+    public const int MAX_ROUTE_KEY_LENGTH = 255;
+
     /**
      * @var array<string, IsTenant|null>
      */
     private array $memo = [];
 
+    public function __construct(private readonly TenantIncarnations $tenantIncarnations) {}
+
     public function findByRouteKey(string $key): ?IsTenant
     {
+        if (mb_strlen($key) > self::MAX_ROUTE_KEY_LENGTH) {
+            return null;
+        }
+
         if (\array_key_exists($key, $this->memo)) {
             return $this->memo[$key];
         }
 
-        $model = TenantColumn::model();
-        $keyName = $model->getKeyName();
-        $routeKey = resolve(TenancyManager::class)->routeKeyName();
-
-        // `false` caches the miss
-        $cached = $this->store()->remember(
-            $this->cacheKey($key),
-            $this->ttl(),
-            function () use ($model, $routeKey, $key, $keyName): int|string|false {
-                $value = $model->newQuery()->where($routeKey, $key)->value($keyName);
-
-                return \is_int($value) || \is_string($value) ? $value : false;
-            },
-        );
-
-        return $this->memo[$key] = ($cached === false) ? null : $this->findByKey($cached);
+        return $this->memo[$key] = $this->fromCache($key) ?? $this->lookUp($key);
     }
 
     public function findByKey(int|string $id): ?IsTenant
@@ -53,7 +54,7 @@ final class EloquentTenantRepository implements TenantRepository
 
     public function forget(IsTenant $isTenant): void
     {
-        $this->forgetByRouteKey(resolve(TenancyManager::class)->routeKeyFor($isTenant));
+        $this->forgetByRouteKey($this->tenancyManager()->routeKeyFor($isTenant));
     }
 
     public function forgetByRouteKey(string $key): void
@@ -64,9 +65,64 @@ final class EloquentTenantRepository implements TenantRepository
             ->forget($this->cacheKey($key));
     }
 
+    private function fromCache(string $key): ?IsTenant
+    {
+        $id = $this->store()->get($this->cacheKey($key));
+
+        if (! \is_int($id) && ! \is_string($id)) {
+            return null;
+        }
+
+        $tenant = $this->findByKey($id);
+
+        if ($tenant instanceof IsTenant && $this->isOwnRouteKey($tenant, $key)) {
+            return $tenant;
+        }
+
+        // Deleted, re-keyed or replaced since it was cached.
+        $this->store()->forget($this->cacheKey($key));
+
+        return null;
+    }
+
+    private function lookUp(string $key): ?IsTenant
+    {
+        $tenant = TenantColumn::model()->newQuery()
+            ->where($this->tenancyManager()->routeKeyName(), $key)
+            ->first();
+
+        if (! $tenant instanceof IsTenant) {
+            return null;
+        }
+
+        // The database may also match `01` or `ACME`; cache only the
+        // tenant's own spelling, so clients can't add entries at will.
+        if ($this->isOwnRouteKey($tenant, $key)) {
+            $this->store()->put($this->cacheKey($key), $tenant->getKey(), $this->ttl());
+        }
+
+        return $tenant;
+    }
+
+    private function isOwnRouteKey(IsTenant $isTenant, string $key): bool
+    {
+        try {
+            return $this->tenancyManager()->routeKeyFor($isTenant) === $key;
+        } catch (TenancyException) {
+            return false;   // its route key was cleared
+        }
+    }
+
     private function cacheKey(string $key): string
     {
-        return 'tenancy:key:'.$key;
+        $generation = $this->tenantIncarnations->generation();
+
+        return 'tenancy:key:'.($generation === null ? '' : $generation.':').hash('xxh128', $key);
+    }
+
+    private function tenancyManager(): TenancyManager
+    {
+        return resolve(TenancyManager::class);
     }
 
     private function store(): Repository

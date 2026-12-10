@@ -56,6 +56,10 @@ it('runs a command using InteractsWithTenants for every tenant', function (): vo
 });
 
 it('prefixes tenant cache keys and leaves the global cache untouched', function (): void {
+    // As in an app whose database was never refreshed.
+    Cache::forget('tenancy:generation');
+    app()->forgetScopedInstances();
+
     $tenant = Tenant::query()->create(['slug' => 'a']);
     Tenancy::initialize($tenant);
 

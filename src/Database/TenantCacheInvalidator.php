@@ -5,14 +5,16 @@ declare(strict_types=1);
 namespace UbayedTanvir\LaravelTenancy\Database;
 
 use Illuminate\Database\Eloquent\Model;
+use UbayedTanvir\LaravelTenancy\Support\TenantIncarnations;
 
 /**
  * Listens to tenant model events and evicts stale route-key cache entries.
+ *
+ * A deleted tenant is also retired, so a tenant later created under its
+ * key gets its own Cache::tenant() namespace and refuses its jobs.
  */
 final readonly class TenantCacheInvalidator
 {
-    public function __construct(private EloquentTenantRepository $eloquentTenantRepository) {}
-
     /**
      * @param  class-string<Model>  $model
      */
@@ -29,13 +31,13 @@ final readonly class TenantCacheInvalidator
         $current = $model->getAttribute($routeKeyName);
 
         if (\is_string($current) || \is_int($current)) {
-            $this->eloquentTenantRepository->forgetByRouteKey((string) $current);
+            $this->repository()->forgetByRouteKey((string) $current);
         }
 
         $original = $model->getOriginal($routeKeyName);
 
         if ((\is_string($original) || \is_int($original)) && $original !== $current) {
-            $this->eloquentTenantRepository->forgetByRouteKey((string) $original);
+            $this->repository()->forgetByRouteKey((string) $original);
         }
     }
 
@@ -44,8 +46,21 @@ final readonly class TenantCacheInvalidator
         $current = $model->getAttribute($this->routeKeyName($model));
 
         if (\is_string($current) || \is_int($current)) {
-            $this->eloquentTenantRepository->forgetByRouteKey((string) $current);
+            $this->repository()->forgetByRouteKey((string) $current);
         }
+
+        $key = $model->getKey();
+
+        // A soft-deleted tenant still holds its key.
+        if (! $model->exists && (\is_int($key) || \is_string($key))) {
+            resolve(TenantIncarnations::class)->retire($key);
+        }
+    }
+
+    private function repository(): EloquentTenantRepository
+    {
+        // Resolved per event: the repository is scoped, this class isn't.
+        return resolve(EloquentTenantRepository::class);
     }
 
     private function routeKeyName(Model $model): string

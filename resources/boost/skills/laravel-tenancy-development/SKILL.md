@@ -221,7 +221,7 @@ $user->resolveLandingTenant()        // ?IsTenant — self-heals stale prefs
 
 Jobs dispatched in a tenant context automatically restore that context on the worker. Covers jobs, closures, mailables, notifications, chains, and batches. After-commit jobs on the `sync` connection run after commit, in the tenant that dispatched them. `Tenancy::runFor($tenant, fn () => Job::dispatch())` dispatches the job in that tenant and returns `null`; the same for a returned broadcast, or an array or collection of them. Never keep a pending dispatch inside another object past `runFor()`.
 
-A job keeps its tenant until it's done, `failed()` included. `sync`, `deferred` and `background` jobs run isolated from any surrounding `crossTenant()`, and the caller gets its own tenant back afterwards. A job whose tenant was deleted never runs `handle()`; it fails with `TenantNoLongerExists`, which a `sync` dispatch throws.
+A job keeps its tenant until it's done, `failed()` included. `sync`, `deferred` and `background` jobs run isolated from any surrounding `crossTenant()`, and the caller gets its own tenant back afterwards. A job whose tenant was deleted never runs `handle()`; it fails with `TenantNoLongerExists`, which a `sync` dispatch throws. This holds even after a new tenant is created under the same key.
 
 Unique job locks, `WithoutOverlapping` and `RateLimited` keys are shared across tenants. Include the tenant:
 
@@ -265,14 +265,20 @@ Cache::tenant()->remember('kpis', 300, fn () => $this->computeKpis());
 Cache::get('feature-flags');   // still global
 ```
 
+A tenant created under a deleted tenant's key starts with an empty `Cache::tenant()`. The package sees only deletions made through the model, so delete tenants with `$team->delete()`, not a query, and remove the tenant's rows from `$table->tenantKey()` tables yourself.
+
+Tenant lookups by route key are cached and checked against the database on every hit, so they never serve a deleted or renamed tenant. `migrate:fresh` and `migrate:refresh` reset tenant lookups and `Cache::tenant()`; after restoring or importing the tenants table, run `php artisan tenancy:flush`. Don't add `cache:clear` calls to work around stale tenant lookups.
+
 ## Console Commands
 
 Run any artisan command in tenant context:
 
 ```bash
-php artisan tenancy:run "cache:clear" --tenant=acme
-php artisan tenancy:run "cache:clear" --all
+php artisan tenancy:run "invoices:send-reminders" --tenant=acme
+php artisan tenancy:run "invoices:send-reminders" --all
 ```
+
+The tenant is bound while the command runs, so its queries, `Cache::tenant()` calls and dispatched jobs are scoped to that tenant. Framework commands that act on a whole store aren't: `tenancy:run "cache:clear" --tenant=acme` still clears the entire cache, for every tenant.
 
 For custom commands, use `InteractsWithTenants`:
 
@@ -407,4 +413,5 @@ All config is in `config/tenancy.php`. Only `tenant.model` is required. Everythi
 - `strict` — `true` by default (queries without tenant throw)
 - `resolver` — `PathTenantResolver::class` by default
 - `cache.prefix` — `'tenant'` by default
+- `cache.ttl` — seconds a route-key lookup stays cached, `3600` by default
 - `queue.tenant_aware` — `true` by default
