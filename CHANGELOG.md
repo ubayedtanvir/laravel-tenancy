@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-10
+
 ### Added
 - `php artisan tenancy:flush` forgets every cached tenant lookup and `Cache::tenant()` value, for when the tenants table is restored or imported. `migrate:fresh` and `migrate:refresh` now do the same automatically.
 
