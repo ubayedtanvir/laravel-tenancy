@@ -21,6 +21,7 @@ use UbayedTanvir\LaravelTenancy\Exceptions\TenancyException;
 use UbayedTanvir\LaravelTenancy\Exceptions\TenantContextMissing;
 use UbayedTanvir\LaravelTenancy\Support\TenancySettings;
 use UbayedTanvir\LaravelTenancy\Support\TenantIdentity;
+use UbayedTanvir\LaravelTenancy\Support\TenantSwitch;
 use UbayedTanvir\LaravelTenancy\Support\TerminatingCallbacks;
 
 final class TenancyManager
@@ -307,6 +308,15 @@ final class TenancyManager
     public function queueTenantAware(): bool
     {
         return $this->tenancySettings->queueTenantAware ?? config()->boolean('tenancy.queue.tenant_aware', default: true);
+    }
+
+    /**
+     * Confirm the session's switch to a tenant, the current one by default,
+     * so tenant.strict-switch lets its requests through.
+     */
+    public function confirmSwitch(?IsTenant $isTenant = null): void
+    {
+        TenantSwitch::confirm(request()->session(), $isTenant ?? $this->currentOrFail());
     }
 
     /**

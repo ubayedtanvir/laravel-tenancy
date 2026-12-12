@@ -357,6 +357,21 @@ When a tenant is deleted, reassign affected users:
 $team->members->each(fn ($user) => $user->switchToDefault());
 ```
 
+### Strict switch
+
+`tenant.strict-switch` redirects to `tenancy.switch_confirmation_route` until the session confirms the request tenant, and stores the requested URL in `tenancy.intended`. Confirm in the action the user submits (behind `tenant.member`):
+
+```php
+Route::post('/{tenant}/switch', function (Request $request) {
+    Tenancy::confirmSwitch();
+
+    return redirect($request->session()->pull('tenancy.intended', '/'));
+});
+```
+
+- The session starts confirmed for the landing preference it first saw (none: it asks). Visiting a tenant (`tenant.record`) doesn't confirm it.
+- One tenant at a time; going back asks again. A team switcher calls `Tenancy::confirmSwitch($team)` after checking membership.
+
 ## Common Pitfalls
 
 ### Tenant 404s

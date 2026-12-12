@@ -30,6 +30,7 @@ use UbayedTanvir\LaravelTenancy\TenancyManager;
  * @method static string routeKeyName()
  * @method static string routeKeyFor(IsTenant $tenant)
  * @method static string foreignKey()
+ * @method static void confirmSwitch(IsTenant|null $tenant = null)
  *
  * @see TenancyManager
  */

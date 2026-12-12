@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Rule::existsInTenant()` and `Rule::uniqueInTenant()` validate ids and unique values against the current tenant's rows. Laravel's `exists` and `unique` rules read every tenant's rows, so a request could reference another tenant's record. The tenant key is bound as a value, and writing the rule into a rule string throws instead of dropping the tenant check.
 - `$table->tenantForeign()` adds a foreign key that includes the tenant column, so the database refuses a reference to another tenant's row. `$table->dropTenantForeign()` removes it.
 - `tenancy:audit` warns about foreign keys between scoped tables that leave out the tenant column.
+- `Tenancy::confirmSwitch()` confirms a `tenant.strict-switch`, for the current tenant or the one passed.
+
+### Fixed
+- `tenant.strict-switch` counted the landing preference as confirmation, and `tenant.record` moves the preference on every GET, so a single visit to another tenant let the next request through without confirming. Confirmation is now kept in the session and given only by `Tenancy::confirmSwitch()`. A session starts confirmed for the landing preference it first saw, so a user's own tenant doesn't ask. Apps that confirm by calling `$user->switchTo()` need to call `Tenancy::confirmSwitch()` as well.
 
 ## [0.7.0] - 2026-12-10
 

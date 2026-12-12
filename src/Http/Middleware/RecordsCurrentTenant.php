@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 use UbayedTanvir\LaravelTenancy\Contracts\IsTenant;
 use UbayedTanvir\LaravelTenancy\Events\TenantContextChanged;
+use UbayedTanvir\LaravelTenancy\Support\TenantSwitch;
 use UbayedTanvir\LaravelTenancy\TenancyManager;
 
 /**
@@ -41,6 +42,12 @@ final readonly class RecordsCurrentTenant
             || $user->currentTenantIs($tenant) === true
         ) {
             return $next($request);
+        }
+
+        // Keep the preference this session started with, so the new one
+        // doesn't count as confirming a tenant.strict-switch.
+        if ($request->hasSession()) {
+            TenantSwitch::start($request->session(), $user);
         }
 
         $relation = $user->currentTenant();
