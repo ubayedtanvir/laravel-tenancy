@@ -28,7 +28,8 @@
         "illuminate/events": "^13.0",
         "illuminate/http": "^13.0",
         "illuminate/queue": "^13.0",
-        "illuminate/support": "^13.0"
+        "illuminate/support": "^13.0",
+        "illuminate/validation": "^13.0"
     },
     "require-dev": {
         "driftingly/rector-laravel": "^2.7.3",

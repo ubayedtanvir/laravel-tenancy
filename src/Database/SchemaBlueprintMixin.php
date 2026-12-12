@@ -7,6 +7,8 @@ namespace UbayedTanvir\LaravelTenancy\Database;
 use Closure;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Database\Schema\ColumnDefinition;
+use Illuminate\Database\Schema\ForeignKeyDefinition;
+use Illuminate\Support\Str;
 
 /**
  * Blueprint macros for tenant columns.
@@ -56,6 +58,35 @@ final class SchemaBlueprintMixin
 
             $this->dropForeign([$column]);
             $this->dropColumn($column);
+        };
+    }
+
+    /**
+     * Add a foreign key that only accepts a row of the same tenant.
+     *
+     * The key covers the tenant column and the given column, so the parent
+     * table needs a unique index on its tenant column and key.
+     */
+    public function tenantForeign(): Closure
+    {
+        return function (string $column, ?string $table = null, string $references = 'id', ?string $tenantColumn = null): ForeignKeyDefinition {
+            /** @var Blueprint $this */
+            $tenantColumn ??= TenantColumn::foreignKey();
+
+            return $this->foreign([$tenantColumn, $column])
+                ->references([$tenantColumn, $references])
+                ->on($table ?? Str::plural(Str::beforeLast($column, '_'.$references)));
+        };
+    }
+
+    /**
+     * Drop a foreign key added by tenantForeign().
+     */
+    public function dropTenantForeign(): Closure
+    {
+        return function (string $column, ?string $tenantColumn = null): void {
+            /** @var Blueprint $this */
+            $this->dropForeign([$tenantColumn ?? TenantColumn::foreignKey(), $column]);
         };
     }
 
