@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-12
+
 ### Added
 - `Rule::existsInTenant()` and `Rule::uniqueInTenant()` validate ids and unique values against the current tenant's rows. Laravel's `exists` and `unique` rules read every tenant's rows, so a request could reference another tenant's record. The tenant key is bound as a value, and writing the rule into a rule string throws instead of dropping the tenant check.
 - `$table->tenantForeign()` adds a foreign key that includes the tenant column, so the database refuses a reference to another tenant's row. `$table->dropTenantForeign()` removes it.
