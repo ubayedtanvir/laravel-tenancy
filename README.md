@@ -551,6 +551,34 @@ $team->members->each(fn ($user) => $user->switchToDefault());
 
 This preference is only used for landing — never for scoping or authorization. The URL is always authoritative.
 
+### Confirming a switch
+
+When tenants are hard security or legal boundaries, the `tenant.strict-switch` middleware makes users confirm before they work in a tenant other than the one their session started in. Until the switch is confirmed, it redirects to the `tenancy.switch_confirmation_route` route (`tenant.switch.confirm` by default) and keeps the requested URL in the session as `tenancy.intended`.
+
+Confirm the switch with `Tenancy::confirmSwitch()` in the action the user submits:
+
+```php
+Route::middleware(['auth', 'tenant', 'tenant.member'])->group(function () {
+    Route::get('/{tenant}/switch', fn () => view('tenants.switch'))
+        ->name('tenant.switch.confirm');
+
+    Route::post('/{tenant}/switch', function (Request $request) {
+        Tenancy::confirmSwitch();
+
+        return redirect($request->session()->pull('tenancy.intended', '/'));
+    });
+});
+
+Route::middleware(['auth', 'tenant', 'tenant.member', 'tenant.record', 'tenant.strict-switch'])->group(function () {
+    // ...
+});
+```
+
+- A session starts confirmed for the user's landing preference as it was when the session first reached a tenant route. A session that starts with no preference asks for its first tenant.
+- Visiting a tenant doesn't confirm it, even though `tenant.record` makes it the landing preference. Only `Tenancy::confirmSwitch()` does.
+- A session confirms one tenant at a time. Going back to the previous tenant asks again.
+- A team switcher is a deliberate choice as well: call `Tenancy::confirmSwitch($team)` there with the chosen tenant, after checking the user is a member.
+
 ---
 
 ## Custom Foreign Key
@@ -586,6 +614,8 @@ Tenancy::initialize($tenant)
 Tenancy::end()
 Tenancy::runFor($tenant, fn () => …) // runs callback (and its later work) as $tenant
 Tenancy::each(fn ($t) => …)          // all tenants, chunked
+
+Tenancy::confirmSwitch($tenant = null) // confirm a tenant.strict-switch
 
 Tenancy::crossTenant(fn () => …)     // suspends scope
 Model::query()->acrossTenants()

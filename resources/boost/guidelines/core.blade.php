@@ -69,6 +69,7 @@ $table->tenantForeign('post_id'); // (team_id, post_id) -> posts (team_id, id)
 - **Reset tenant caches:** `migrate:fresh`/`migrate:refresh` do it automatically; after a restore or import, run `php artisan tenancy:flush`. Don't reach for `cache:clear`.
 - **Pivot table with a tenant column:** use `HasTenantRelations` on the declaring model and `$this->belongsToManyInTenant(Role::class)->using(RoleUser::class)` (or `morphToManyInTenant()` / `morphedByManyInTenant()`). Same arguments as Laravel's. The pivot model uses `BelongsToTenant`.
 - **Validate ids and unique values per tenant:** `Rule::existsInTenant(Post::class, 'id')` and `Rule::uniqueInTenant(Invoice::class)`, passed as objects in an array. Laravel's `exists`/`unique` see every tenant.
+- **Strict switch:** `tenant.strict-switch` redirects until `Tenancy::confirmSwitch()` runs in the app's confirmation action (or `Tenancy::confirmSwitch($team)` in a team switcher). Visiting a tenant doesn't confirm it.
 - **Run artisan in tenant context:** `php artisan tenancy:run "invoices:send-reminders" --tenant=acme`. Commands that act on a whole store, like `cache:clear`, still affect every tenant.
 
 ### Common Pitfalls

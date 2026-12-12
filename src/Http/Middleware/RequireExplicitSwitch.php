@@ -8,11 +8,16 @@ use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
+use UbayedTanvir\LaravelTenancy\Support\TenantSwitch;
 use UbayedTanvir\LaravelTenancy\TenancyManager;
 
 /**
- * Redirect to a confirmation screen when the request tenant differs from the
- * user's stored preference.
+ * Redirect to a confirmation screen until the session has confirmed the
+ * request tenant with Tenancy::confirmSwitch().
+ *
+ * A session starts confirmed for the user's landing preference as it was
+ * when the session first reached a tenant route, so visiting another tenant
+ * (which tenant.record saves as the new preference) doesn't confirm it.
  *
  * This middleware adds deliberate friction before a context switch and is
  * appropriate only when tenants represent hard security or legal boundaries.
@@ -30,15 +35,20 @@ final readonly class RequireExplicitSwitch
         $user = $request->user();
         $isTenant = $this->tenancyManager->currentOrFail();
 
-        if (! $user instanceof Model
-            || ! method_exists($user, 'currentTenantIs')
-            || $user->currentTenantIs($isTenant) === true
-        ) {
+        if (! $user instanceof Model || ! method_exists($user, 'currentTenantIs')) {
+            return $next($request);
+        }
+
+        $session = $request->session();
+
+        TenantSwitch::start($session, $user);
+
+        if (TenantSwitch::confirmed($session, $isTenant)) {
             return $next($request);
         }
 
         // Preserve the intended URL so the confirmation screen can complete the navigation.
-        $request->session()->put('tenancy.intended', $request->fullUrl());
+        $session->put('tenancy.intended', $request->fullUrl());
 
         $route = config('tenancy.switch_confirmation_route', 'tenant.switch.confirm');
         $parameter = config('tenancy.route_parameter', 'tenant');
