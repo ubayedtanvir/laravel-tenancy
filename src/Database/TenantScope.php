@@ -48,7 +48,7 @@ final class TenantScope implements Scope
      * The tenant a query must be constrained to, or null when it runs
      * unconstrained: inside crossTenant(), or in lenient mode with no tenant.
      *
-     * @param  class-string  $subject
+     * @param  string  $subject  the model class, or the table a validation rule checks
      *
      * @throws TenantContextMissing in strict mode with no tenant bound
      */

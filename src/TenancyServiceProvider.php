@@ -19,6 +19,7 @@ use Illuminate\Support\Defer\DeferredCallbackCollection;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Validation\Rule;
 use UbayedTanvir\LaravelTenancy\Cache\TenantCache;
 use UbayedTanvir\LaravelTenancy\Console\AuditCommand;
 use UbayedTanvir\LaravelTenancy\Console\FlushCommand;
@@ -41,6 +42,8 @@ use UbayedTanvir\LaravelTenancy\Support\TenantDeferredCallbacks;
 use UbayedTanvir\LaravelTenancy\Support\TenantIncarnations;
 use UbayedTanvir\LaravelTenancy\Support\TenantQueueBinder;
 use UbayedTanvir\LaravelTenancy\Support\TenantSyncConnector;
+use UbayedTanvir\LaravelTenancy\Validation\Rules\ExistsInTenant;
+use UbayedTanvir\LaravelTenancy\Validation\Rules\UniqueInTenant;
 
 final class TenancyServiceProvider extends ServiceProvider
 {
@@ -75,6 +78,7 @@ final class TenancyServiceProvider extends ServiceProvider
         $this->registerTenantCacheInvalidation();
         $this->registerQueueHooks();
         $this->registerCacheMacro();
+        $this->registerValidationRules();
 
         if ($this->app->runningInConsole()) {
             $this->publishes(
@@ -153,5 +157,11 @@ final class TenancyServiceProvider extends ServiceProvider
 
             return new TenantCache($this, $id, resolve(TenantIncarnations::class)->cacheVersion($id));
         });
+    }
+
+    private function registerValidationRules(): void
+    {
+        Rule::macro(ExistsInTenant::MACRO, fn (string $table, string $column = 'NULL'): ExistsInTenant => new ExistsInTenant($table, $column));
+        Rule::macro(UniqueInTenant::MACRO, fn (string $table, string $column = 'NULL'): UniqueInTenant => new UniqueInTenant($table, $column));
     }
 }

@@ -6,9 +6,6 @@ namespace UbayedTanvir\LaravelTenancy\Exceptions;
 
 final class TenantContextMissing extends TenancyException
 {
-    /**
-     * @param  class-string  $model
-     */
     public static function forModel(string $model): self
     {
         return new self(\sprintf(

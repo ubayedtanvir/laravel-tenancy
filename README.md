@@ -292,6 +292,46 @@ The relation then only reads and writes the current tenant's pivot rows. That co
 - A `BelongsToTenant` pivot model on its own doesn't scope the relation. Laravel doesn't apply a pivot model's scopes to `belongsToMany()` queries, so the relation must be defined with one of these methods.
 - `withoutGlobalScopes()` on the relation removes the tenant constraint, as it does on a model query.
 
+## Related Rows and Validation
+
+The tenant scope filters the model you query, not the rows it points at. A `post_id` on a comment is just a number, so tenant A could send tenant B's post id, and a join from comments to posts would then show B's post in A. Laravel's `exists` and `unique` rules have the same gap: they read the table directly, without the model's scope.
+
+Validate ids and unique values against the current tenant with `Rule::existsInTenant()` and `Rule::uniqueInTenant()`. They take the same arguments as `Rule::exists()` and `Rule::unique()`, and every method those rules have:
+
+```php
+use Illuminate\Validation\Rule;
+
+$request->validate([
+    'post_id' => ['required', Rule::existsInTenant(Post::class, 'id')],
+    'number' => ['required', Rule::uniqueInTenant(Invoice::class)->ignore($invoice)],
+]);
+```
+
+- Given a model, the rule checks that model's tenant column, and the model must use `BelongsToTenant`. Given a table name, it checks the configured tenant column.
+- The tenant is read when validation runs. With no tenant bound in strict mode, it throws, as a query would. Inside `Tenancy::crossTenant()` it checks every tenant.
+- Pass the rule as an object in an array. Writing it into a rule string (`'required|'.Rule::existsInTenant(...)`) would drop the tenant check, so it throws instead. `Rule::when()`, `Rule::forEach()` and `Rule::anyOf()` work as usual.
+
+To have the database refuse a cross-tenant reference as well, add the foreign key with `tenantForeign()`. It covers the tenant column and the given column, so a row can only point at a row of its own tenant. The parent table needs a unique index on its tenant column and key:
+
+```php
+Schema::create('posts', function (Blueprint $table) {
+    $table->id();
+    $table->tenant();
+    $table->unique(['team_id', 'id']);
+});
+
+Schema::create('comments', function (Blueprint $table) {
+    $table->id();
+    $table->tenant();
+    $table->foreignId('post_id');
+    $table->tenantForeign('post_id')->cascadeOnDelete();
+});
+```
+
+`tenantForeign()` guesses the table from the column, as `constrained()` does, and returns the foreign key definition. Pass the table, referenced column and tenant column when they differ: `$table->tenantForeign('owner_code', 'owners', 'code')`. Drop it with `$table->dropTenantForeign('post_id')`.
+
+Joins, subqueries and raw selects aren't scoped beyond the model you query. Constrain a joined table yourself, or reach the related rows through a relation, which runs its own scoped query.
+
 ---
 
 ## Queues
@@ -451,7 +491,7 @@ php artisan tenancy:audit
          → use UbayedTanvir\LaravelTenancy\Concerns\BelongsToTenant;
 ```
 
-Checks for missing traits, non-composite unique indexes, column type mismatches, missing foreign keys, and strict mode. You can run it in CI:
+Checks for missing traits, non-composite unique indexes, column type mismatches, missing foreign keys, foreign keys between scoped tables that leave out the tenant column, and strict mode. You can run it in CI:
 
 ```yaml
 php artisan tenancy:audit --fail-on=warn
@@ -555,6 +595,9 @@ $user->switchTo($tenant)             // record landing preference
 $user->switchToDefault()             // switch to first accessible tenant
 $user->forgetCurrentTenant()         // clear landing preference
 $user->resolveLandingTenant()        // ?IsTenant — self-heals stale prefs
+
+Rule::existsInTenant(Post::class, 'id')
+Rule::uniqueInTenant(Invoice::class)->ignore($invoice)
 
 Cache::tenant()->get($key)
 Cache::tenant()->put($key, $value)

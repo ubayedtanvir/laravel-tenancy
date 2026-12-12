@@ -36,6 +36,7 @@ final class AuditCommand extends Command
 
         foreach ($scopedTables as $table => $meta) {
             $this->checkScopedTable($table, $meta['fk'], TenantColumn::keyType($model));
+            $this->checkReferencesToScopedTables($table, $meta['fk'], $scopedTables);
         }
 
         return $this->option('json')
@@ -117,6 +118,41 @@ final class AuditCommand extends Command
             \sprintf('Table [%s] has no foreign key on [%s]; deleting a tenant can orphan rows no scoped query can reach.', $table, $foreignKey),
             'Use `$table->tenant();`, which adds the constraint.'
         );
+    }
+
+    /**
+     * @param  array<string, array{model: class-string<Model>, fk: string}>  $scopedTables
+     */
+    private function checkReferencesToScopedTables(string $table, string $foreignKey, array $scopedTables): void
+    {
+        if (! $this->tableHasColumn($table, $foreignKey)) {
+            return;
+        }
+
+        foreach (Schema::getForeignKeys($table) as $constraint) {
+            $parent = \is_array($constraint) ? ($constraint['foreign_table'] ?? null) : null;
+
+            if (! \is_string($parent) || ! isset($scopedTables[$parent])) {
+                continue;
+            }
+
+            $parentForeignKey = $scopedTables[$parent]['fk'];
+            $columns = $this->columnsOf($constraint);
+            $references = $this->columnsOf(['columns' => $constraint['foreign_columns'] ?? null]);
+
+            if (\in_array($foreignKey, $columns, strict: true) && \in_array($parentForeignKey, $references, strict: true)) {
+                continue;
+            }
+
+            $column = array_values(array_diff($columns, [$foreignKey]))[0] ?? '';
+            $reference = array_values(array_diff($references, [$parentForeignKey]))[0] ?? 'id';
+
+            $this->add(
+                'warn',
+                \sprintf("Foreign key on [%s] (%s) references scoped table [%s] without the tenant column, so a row can point at another tenant's row.", $table, implode(', ', $columns), $parent),
+                \sprintf("Use `\$table->tenantForeign('%s', '%s', '%s');`, and add `\$table->unique(['%s', '%s']);` to [%s].", $column, $parent, $reference, $parentForeignKey, $reference, $parent),
+            );
+        }
     }
 
     private function checkLeadingIndex(string $table, string $foreignKey): void

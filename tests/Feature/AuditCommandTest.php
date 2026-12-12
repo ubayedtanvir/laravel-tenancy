@@ -93,3 +93,54 @@ it('emits machine-readable JSON', function (): void {
 
     $this->artisan('tenancy:audit', ['--json' => true])->assertFailed();
 });
+
+it('warns about a foreign key to a scoped table without the tenant column', function (): void {
+    Schema::drop('comments');
+    Schema::create('comments', function (Blueprint $blueprint): void {
+        $blueprint->id();
+        $blueprint->tenant();
+        $blueprint->foreignId('post_id')->constrained();
+        $blueprint->string('body')->nullable();
+        $blueprint->timestamps();
+    });
+
+    $this->artisan('tenancy:audit')
+        ->expectsOutputToContain('Foreign key on [comments] (post_id) references scoped table [posts] without the tenant column')
+        ->expectsOutputToContain("Use `\$table->tenantForeign('post_id', 'posts', 'id');`, and add `\$table->unique(['tenant_id', 'id']);` to [posts].")
+        ->assertSuccessful();
+});
+
+it('passes a foreign key added with tenantForeign()', function (): void {
+    Schema::drop('comments');
+    Schema::table('posts', function (Blueprint $blueprint): void {
+        $blueprint->unique(['tenant_id', 'id']);
+    });
+    Schema::create('comments', function (Blueprint $blueprint): void {
+        $blueprint->id();
+        $blueprint->tenant();
+        $blueprint->foreignId('post_id');
+        $blueprint->tenantForeign('post_id');
+        $blueprint->string('body')->nullable();
+        $blueprint->timestamps();
+    });
+
+    $this->artisan('tenancy:audit')
+        ->doesntExpectOutputToContain('references scoped table')
+        ->assertSuccessful();
+});
+
+it('does not warn about a foreign key to a table that is not scoped', function (): void {
+    Schema::drop('comments');
+    Schema::create('comments', function (Blueprint $blueprint): void {
+        $blueprint->id();
+        $blueprint->tenant();
+        $blueprint->foreignId('post_id');
+        $blueprint->foreignId('user_id')->constrained();
+        $blueprint->string('body')->nullable();
+        $blueprint->timestamps();
+    });
+
+    $this->artisan('tenancy:audit')
+        ->doesntExpectOutputToContain('references scoped table')
+        ->assertSuccessful();
+});

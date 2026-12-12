@@ -86,6 +86,32 @@ Column only (no FK/index): `$table->tenantKey()`.
 
 For the landing-preference column on users: `$table->currentTenant()` (nullable, nullOnDelete).
 
+A foreign key between scoped tables should include the tenant column, so a row can't point at another tenant's row. The parent needs a unique index on its tenant column and key:
+
+```php
+// posts
+$table->unique(['team_id', 'id']);
+
+// comments
+$table->foreignId('post_id');
+$table->tenantForeign('post_id')->cascadeOnDelete(); // (team_id, post_id) -> posts (team_id, id)
+```
+
+Drop it with `$table->dropTenantForeign('post_id')`.
+
+## Validation
+
+Laravel's `exists` and `unique` rules read the table without the model's scope. Use the tenant versions, with the same arguments and methods:
+
+```php
+'post_id' => ['required', Rule::existsInTenant(Post::class, 'id')],
+'number' => ['required', Rule::uniqueInTenant(Invoice::class)->ignore($invoice)],
+```
+
+- A model must use `BelongsToTenant`; a table name uses the configured tenant column.
+- Pass the rule object in an array. Concatenating it into a rule string throws, because the string would drop the tenant check.
+- With no tenant bound in strict mode it throws; inside `Tenancy::crossTenant()` it checks every tenant.
+
 ## Middleware
 
 Register a middleware group in `bootstrap/app.php`:

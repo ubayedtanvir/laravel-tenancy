@@ -41,6 +41,7 @@ $table->tenant();              // foreign key + index + cascade
 $table->tenant('account_id');  // custom column name
 $table->tenantKey();           // column only, no FK
 $table->currentTenant();       // nullable, nullOnDelete (for landing preference)
+$table->tenantForeign('post_id'); // (team_id, post_id) -> posts (team_id, id)
 </code-snippet>
 @endverbatim
 
@@ -67,6 +68,7 @@ $table->currentTenant();       // nullable, nullOnDelete (for landing preference
 - **Tenant-scoped cache:** `Cache::tenant()->remember('key', $ttl, fn () => ...)`. A tenant re-created under a deleted tenant's key starts empty; delete tenants through the model, not a query.
 - **Reset tenant caches:** `migrate:fresh`/`migrate:refresh` do it automatically; after a restore or import, run `php artisan tenancy:flush`. Don't reach for `cache:clear`.
 - **Pivot table with a tenant column:** use `HasTenantRelations` on the declaring model and `$this->belongsToManyInTenant(Role::class)->using(RoleUser::class)` (or `morphToManyInTenant()` / `morphedByManyInTenant()`). Same arguments as Laravel's. The pivot model uses `BelongsToTenant`.
+- **Validate ids and unique values per tenant:** `Rule::existsInTenant(Post::class, 'id')` and `Rule::uniqueInTenant(Invoice::class)`, passed as objects in an array. Laravel's `exists`/`unique` see every tenant.
 - **Run artisan in tenant context:** `php artisan tenancy:run "invoices:send-reminders" --tenant=acme`. Commands that act on a whole store, like `cache:clear`, still affect every tenant.
 
 ### Common Pitfalls
@@ -74,6 +76,7 @@ $table->currentTenant();       // nullable, nullOnDelete (for landing preference
 - **A `BelongsToTenant` pivot model alone does not scope a relation.** Laravel ignores pivot model scopes in `belongsToMany()` queries; define the relation with `belongsToManyInTenant()` / `morphToManyInTenant()` / `morphedByManyInTenant()`.
 - **Custom Eloquent builders need nothing special.** Only overriding `newBaseQueryBuilder()` on a tenant-scoped model is refused (`UnsupportedTenantQuery`).
 - **Reads on `getQuery()` and after `withoutGlobalScopes()` are unscoped**, as in Laravel. Writes on them are still checked. Conditions added after `toBase()` and base queries held across tenants are re-scoped automatically.
+- **Joins and raw selects aren't scoped** beyond the queried model. A plain foreign key lets a row point at another tenant's row; use `tenantForeign()` and constrain joined tables yourself.
 - **`truncate()` is refused** on a tenant-scoped model unless the query uses `acrossTenants()` or runs inside `Tenancy::crossTenant()`.
 
 - **Tenant middleware runs before route-model binding.** The package puts `IdentifyTenant`, `RequireTenant` and `EnsureTenantMember` ahead of `SubstituteBindings` in the middleware priority; keep them there if you redefine the priority.
