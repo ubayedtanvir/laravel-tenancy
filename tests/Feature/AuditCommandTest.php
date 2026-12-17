@@ -6,6 +6,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 use UbayedTanvir\LaravelTenancy\Database\TenantMorphPivot;
 use UbayedTanvir\LaravelTenancy\Database\TenantPivot;
+use UbayedTanvir\LaravelTenancy\Tests\Fixtures\Models\Category;
 use UbayedTanvir\LaravelTenancy\Tests\Fixtures\Models\Comment;
 use UbayedTanvir\LaravelTenancy\Tests\Fixtures\Models\LegacyPost;
 use UbayedTanvir\LaravelTenancy\Tests\Fixtures\Models\Note;
@@ -21,6 +22,7 @@ beforeEach(function (): void {
 
     class_exists(Post::class);
     class_exists(Comment::class);
+    class_exists(Category::class);
     class_exists(LegacyPost::class);
     class_exists(Note::class);
     class_exists(RoleUser::class);

@@ -37,6 +37,12 @@ final class TenantScope implements Scope
             throw UnsupportedTenantQuery::baseBuilder($model::class, $query::class);
         }
 
+        // Laravel aliases a self-relation's table after its query is built,
+        // so the column is qualified again with the table in use now.
+        $query->forTenantModel($model::class, $model->qualifyColumn(
+            resolve(TenancyManager::class)->foreignKeyFor($model),
+        ));
+
         $tenant = $query->constraintTenant();
 
         if ($tenant !== null) {
