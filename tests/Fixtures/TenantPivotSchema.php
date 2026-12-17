@@ -54,5 +54,22 @@ final class TenantPivotSchema
             $blueprint->morphs('taggable');
             $blueprint->string('level')->nullable();
         });
+
+        Schema::create('categories', function (Blueprint $blueprint): void {
+            $blueprint->id();
+            $blueprint->tenant();
+            $blueprint->string('code');
+            $blueprint->string('parent_code')->nullable();
+            $blueprint->string('attachable_type')->nullable();
+            $blueprint->string('attachable_code')->nullable();
+            $blueprint->integer('amount')->default(0);
+            $blueprint->softDeletes();
+            $blueprint->timestamps();
+        });
+
+        Schema::create('related_categories', function (Blueprint $blueprint): void {
+            $blueprint->string('code');
+            $blueprint->string('related_code');
+        });
     }
 }

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `whereHas()`, `has()`, `doesntHave()`, `withCount()`, `withSum()` and similar read every tenant's rows when a tenant-scoped model was related to itself, such as a category and its children. Laravel gives the related table an alias in that query, and the tenant condition was applied to the outer table instead. Rows of another tenant were counted when both tenants used the same linking value, such as a category code.
+
 ## [0.8.0] - 2026-12-12
 
 ### Added
