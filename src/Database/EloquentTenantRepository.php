@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace UbayedTanvir\LaravelTenancy\Database;
 
 use Illuminate\Contracts\Cache\Repository;
+use Illuminate\Contracts\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Cache;
 use UbayedTanvir\LaravelTenancy\Contracts\IsTenant;
 use UbayedTanvir\LaravelTenancy\Contracts\TenantRepository;
@@ -87,9 +89,7 @@ final class EloquentTenantRepository implements TenantRepository
 
     private function lookUp(string $key): ?IsTenant
     {
-        $tenant = TenantColumn::model()->newQuery()
-            ->where($this->tenancyManager()->routeKeyName(), $key)
-            ->first();
+        $tenant = $this->routeKeyQuery($key)?->first();
 
         if (! $tenant instanceof IsTenant) {
             return null;
@@ -102,6 +102,26 @@ final class EloquentTenantRepository implements TenantRepository
         }
 
         return $tenant;
+    }
+
+    /**
+     * Query the tenant as route-model binding would, or null for a value the
+     * column can't hold: PostgreSQL throws on `where id = 'nope'`.
+     */
+    private function routeKeyQuery(string $key): ?Builder
+    {
+        $model = TenantColumn::model();
+        $column = $this->tenancyManager()->routeKeyName();
+
+        if ($column === $model->getKeyName() && $model->getKeyType() === 'int') {
+            return ctype_digit($key) ? $model->newQuery()->whereKey((int) $key) : null;
+        }
+
+        try {
+            return $model->resolveRouteBindingQuery($model->newQuery(), $key, $column);
+        } catch (ModelNotFoundException) {
+            return null;   // not a valid uuid or ulid
+        }
     }
 
     private function isOwnRouteKey(IsTenant $isTenant, string $key): bool
@@ -136,6 +156,6 @@ final class EloquentTenantRepository implements TenantRepository
     {
         $ttl = config('tenancy.cache.ttl', 3600);
 
-        return \is_int($ttl) ? $ttl : 3600;
+        return is_numeric($ttl) ? (int) $ttl : 3600;
     }
 }
