@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-20
+
 ### Fixed
 - On PostgreSQL, a tenant route key the tenant key column can't hold, such as `/nope/dashboard` with uuid or integer keys, returned a 500 instead of a 404. The lookup now refuses such a key before querying, as Laravel's route-model binding does for uuid and ulid keys.
 - `TENANCY_CACHE_TTL` was ignored, because the environment gives a string and only an integer was accepted.
