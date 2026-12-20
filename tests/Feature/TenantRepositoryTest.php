@@ -3,11 +3,14 @@
 declare(strict_types=1);
 
 use Illuminate\Cache\Events\KeyWritten;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Schema;
 use UbayedTanvir\LaravelTenancy\Contracts\TenantRepository;
 use UbayedTanvir\LaravelTenancy\Database\EloquentTenantRepository;
 use UbayedTanvir\LaravelTenancy\Tests\Fixtures\Models\Tenant;
+use UbayedTanvir\LaravelTenancy\Tests\Fixtures\Models\UuidTenant;
 
 /*
  * The repository caches route key => tenant id. Only a tenant's own route
@@ -21,6 +24,7 @@ beforeEach(function (): void {
     Event::listen(function (KeyWritten $keyWritten): void {
         if (str_starts_with($keyWritten->key, 'tenancy:key:')) {
             $this->cacheWrites[] = $keyWritten->key;
+            $this->cacheSeconds = $keyWritten->seconds;
         }
     });
 });
@@ -144,4 +148,47 @@ it('drops a cached tenant renamed behind its back', function (): void {
 
     expect(lookUpRouteKey('acme'))->toBe([null, 1])
         ->and(lookUpRouteKey('other'))->toBe([$tenant->getKey(), 1]);
+});
+
+describe('route keys the column cannot hold', function (): void {
+    // PostgreSQL throws on `where id = 'nope'` against an integer or uuid
+    // column, so these must be refused before any query runs.
+
+    it('refuses a value that is not an integer key', function (string $key): void {
+        config(['tenancy.tenant.route_key' => 'id']);
+
+        $tenant = Tenant::query()->create(['slug' => 'acme']);
+
+        expect(lookUpRouteKey($key, 'id'))->toBe([null, 0])
+            ->and(lookUpRouteKey((string) $tenant->getKey(), 'id'))->toBe([$tenant->getKey(), 1]);
+    })->with(['nope', '1.5', '1e3', '-1', ' 1', '0x1']);
+
+    it("doesn't overflow on an integer key too large for the column", function (): void {
+        config(['tenancy.tenant.route_key' => 'id']);
+
+        expect(lookUpRouteKey('99999999999999999999999', 'id'))->toBe([null, 1]);
+    });
+
+    it('refuses a value that is not a uuid', function (string $key): void {
+        Schema::create('uuid_tenants', function (Blueprint $blueprint): void {
+            $blueprint->uuid('id')->primary();
+            $blueprint->timestamps();
+        });
+
+        config(['tenancy.tenant.model' => UuidTenant::class, 'tenancy.tenant.route_key' => null]);
+
+        $tenant = UuidTenant::query()->create();
+
+        expect(lookUpRouteKey($key, 'id'))->toBe([null, 0])
+            ->and(lookUpRouteKey($tenant->getKey(), 'id'))->toBe([$tenant->getKey(), 1]);
+    })->with(['nope', 'wp-login.php', '123']);
+});
+
+it('reads the cache lifetime from the environment, where it is a string', function (): void {
+    config(['tenancy.cache.ttl' => '60']);
+
+    Tenant::query()->create(['slug' => 'acme']);
+    lookUpRouteKey('acme');
+
+    expect($this->cacheSeconds)->toBe(60);
 });
