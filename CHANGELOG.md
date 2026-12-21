@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-21
+
 ### Fixed
 - Deleting a tenant inside a transaction that was rolled back left the tenant in place, but its waiting jobs failed with `TenantNoLongerExists`, even after `queue:retry`, and its `Cache::tenant()` started empty. Both are now dropped only once the delete is committed.
 - A `NotTenantAware` job run on the `sync`, `deferred` or `background` connection could see the tenant bound where it ran. It now runs with no tenant, as it does on a worker, and the caller's tenant is restored afterwards. A job that relied on that tenant already had none on a worker.
