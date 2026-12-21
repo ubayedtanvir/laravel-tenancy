@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Illuminate\Foundation\Bus\PendingDispatch;
 use Illuminate\Support\Defer\DeferredCallbackCollection;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Concurrency;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
@@ -107,13 +108,31 @@ describe('sync jobs', function (): void {
             ->and(TenantProbe::$seen['caller'])->toBe(['tenant' => $this->a->getKey(), 'cross' => true]);
     });
 
-    it("keeps the caller's tenant after a NotTenantAware job", function (): void {
+    it("runs a NotTenantAware job with no tenant and keeps the caller's afterwards", function (Closure $dispatch): void {
         Tenancy::initialize($this->a);
 
-        dispatch(new PlatformJob);
+        $dispatch();
 
-        expect(Tenancy::id())->toBe($this->a->getKey());
-    });
+        expect(Cache::get('platform_bound'))->toBeFalse()
+            ->and(Tenancy::id())->toBe($this->a->getKey());
+    })->with([
+        'dispatch()' => function (): void {
+            dispatch(new PlatformJob);
+        },
+        'dispatchSync()' => function (): void {
+            dispatch_sync(new PlatformJob);
+        },
+        'afterCommit()' => function (): void {
+            DB::transaction(function (): void {
+                dispatch(new PlatformJob)->afterCommit();
+            });
+        },
+        'deferred' => function (): void {
+            dispatch(new PlatformJob)->onConnection('deferred');
+
+            resolve(DeferredCallbackCollection::class)->invoke();
+        },
+    ]);
 
     it("keeps the caller's tenant when tenant-aware queueing is disabled", function (): void {
         Tenancy::initialize($this->a);
@@ -301,6 +320,47 @@ describe('worker jobs', function (): void {
         Artisan::call('queue:work', ['connection' => 'database', '--once' => true, '--stop-when-empty' => true]);
 
         expect(TenantProbe::tenant('handle'))->toBe($id);
+    });
+
+    it("runs a tenant's waiting job after its delete is rolled back", function (Closure $delete): void {
+        Tenancy::runFor($this->a, fn () => dispatch(new LifecycleJob)->onConnection('database'));
+
+        $delete($this->a);
+
+        Artisan::call('queue:work', ['connection' => 'database', '--once' => true, '--stop-when-empty' => true, '--tries' => 1]);
+
+        expect(TenantProbe::tenant('handle'))->toBe($this->a->getKey())
+            ->and(DB::table('failed_jobs')->count())->toBe(0);
+    })->with([
+        'transaction' => function (Tenant $tenant): void {
+            rescue(fn () => DB::transaction(function () use ($tenant): void {
+                $tenant->delete();
+
+                throw new RuntimeException('roll back');
+            }), report: false);
+        },
+        'savepoint' => function (Tenant $tenant): void {
+            DB::transaction(function () use ($tenant): void {
+                rescue(fn () => DB::transaction(function () use ($tenant): void {
+                    $tenant->delete();
+
+                    throw new RuntimeException('roll back');
+                }), report: false);
+            });
+        },
+    ]);
+
+    it("refuses a deleted tenant's job once the delete is committed and its key reused", function (): void {
+        Tenancy::runFor($this->a, fn () => dispatch(new LifecycleJob)->onConnection('database'));
+
+        $id = $this->a->getKey();
+        DB::transaction(fn () => $this->a->delete());
+        Tenant::query()->create(['id' => $id, 'slug' => 'successor']);
+
+        Artisan::call('queue:work', ['connection' => 'database', '--once' => true, '--stop-when-empty' => true, '--tries' => 1]);
+
+        expect(TenantProbe::$seen)->not->toHaveKey('handle')
+            ->and(DB::table('failed_jobs')->value('exception'))->toContain(TenantNoLongerExists::class);
     });
 
     it('leaves the payload as it was for a tenant whose key was never reused', function (): void {

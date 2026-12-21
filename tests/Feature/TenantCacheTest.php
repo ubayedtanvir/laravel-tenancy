@@ -104,6 +104,37 @@ it("doesn't give a tenant created under a deleted tenant's key the old cache", f
     expect(Tenancy::runFor($new, fn () => Cache::tenant()->get('secret')))->toBe('new');
 });
 
+it('keeps the cache of a tenant whose delete is rolled back', function (): void {
+    $tenant = Tenant::query()->create(['slug' => 'acme']);
+
+    Tenancy::runFor($tenant, fn () => Cache::tenant()->put('kpi', 42));
+
+    rescue(fn () => DB::transaction(function () use ($tenant): void {
+        $tenant->delete();
+
+        throw new RuntimeException('roll back');
+    }), report: false);
+
+    startNewRequest();
+
+    $tenant = Tenant::query()->where('slug', 'acme')->sole();
+
+    expect(Tenancy::runFor($tenant, fn () => Cache::tenant()->get('kpi')))->toBe(42);
+});
+
+it("drops a deleted tenant's cache once the delete is committed", function (): void {
+    $old = Tenant::query()->create(['id' => 7, 'slug' => 'acme']);
+
+    Tenancy::runFor($old, fn () => Cache::tenant()->put('secret', 'old'));
+
+    DB::transaction(fn () => $old->delete());
+    $new = Tenant::query()->create(['id' => 7, 'slug' => 'acme']);
+
+    startNewRequest();
+
+    expect(Tenancy::runFor($new, fn () => Cache::tenant()->get('secret')))->toBeNull();
+});
+
 it('keeps the cache of a trashed tenant and drops it once the tenant is force deleted', function (): void {
     Schema::table('tenants', fn (Blueprint $blueprint) => $blueprint->softDeletes());
     config(['tenancy.tenant.model' => SoftDeletingTenant::class]);

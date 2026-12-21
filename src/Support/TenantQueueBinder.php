@@ -84,7 +84,15 @@ final class TenantQueueBinder
     {
         $tenancyManager = resolve(TenancyManager::class);
 
-        if (! $tenancyManager->queueTenantAware() || $this->jobOptedOut($jobProcessing)) {
+        if (! $tenancyManager->queueTenantAware()) {
+            return;
+        }
+
+        if ($this->jobOptedOut($jobProcessing)) {
+            // In-process, the caller's tenant is still bound. TenantSyncQueue
+            // restores it once the job has finished.
+            $tenancyManager->end();
+
             return;
         }
 

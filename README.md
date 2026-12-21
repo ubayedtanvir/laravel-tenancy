@@ -381,6 +381,8 @@ use UbayedTanvir\LaravelTenancy\Contracts\NotTenantAware;
 final class SendPlatformDigest implements ShouldQueue, NotTenantAware {}
 ```
 
+It runs with no tenant on every queue connection, `sync` included.
+
 ---
 
 ## Work That Runs Later

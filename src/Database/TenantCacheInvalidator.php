@@ -53,7 +53,11 @@ final readonly class TenantCacheInvalidator
 
         // A soft-deleted tenant still holds its key.
         if (! $model->exists && (\is_int($key) || \is_string($key))) {
-            resolve(TenantIncarnations::class)->retire($key);
+            // A delete that is rolled back leaves the tenant, its queued jobs
+            // and its cache as they were.
+            $model->getConnection()->afterCommit(
+                static fn () => resolve(TenantIncarnations::class)->retire($key),
+            );
         }
     }
 
