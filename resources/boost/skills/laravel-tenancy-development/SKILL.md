@@ -268,6 +268,8 @@ use UbayedTanvir\LaravelTenancy\Contracts\NotTenantAware;
 final class SendPlatformDigest implements ShouldQueue, NotTenantAware {}
 ```
 
+It runs with no tenant on every queue connection, `sync` included.
+
 ### Work that runs later
 
 `defer()`, `app()->terminating()` callbacks and after-response dispatches (jobs and batches) run as the tenant they were registered under, in requests, commands and jobs, including inside `Tenancy::runFor()`. Don't re-fetch or re-bind the tenant inside them.
