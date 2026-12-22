@@ -108,4 +108,18 @@ return [
     'queue' => [
         'tenant_aware' => env('TENANCY_QUEUE_TENANT_AWARE', default: true),
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Audit
+    |--------------------------------------------------------------------------
+    |
+    | Tables `tenancy:audit` skips when no model uses BelongsToTenant, such as
+    | the pivot between users and tenants.
+    |
+    */
+
+    'audit' => [
+        'ignore_tables' => [],
+    ],
 ];

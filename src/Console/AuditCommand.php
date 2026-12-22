@@ -8,7 +8,11 @@ use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+use ReflectionClass;
 use UbayedTanvir\LaravelTenancy\Concerns\BelongsToTenant;
 use UbayedTanvir\LaravelTenancy\Database\TenantColumn;
 use UbayedTanvir\LaravelTenancy\Database\TenantMorphPivot;
@@ -132,7 +136,9 @@ final class AuditCommand extends Command
         foreach (Schema::getForeignKeys($table) as $constraint) {
             $parent = \is_array($constraint) ? ($constraint['foreign_table'] ?? null) : null;
 
-            if (! \is_string($parent) || ! isset($scopedTables[$parent])) {
+            $parent = \is_string($parent) ? $this->withoutPrefix($parent) : '';
+
+            if (! isset($scopedTables[$parent])) {
                 continue;
             }
 
@@ -256,6 +262,10 @@ final class AuditCommand extends Command
         $map = [];
 
         foreach ($this->modelClasses() as $class) {
+            if (new ReflectionClass($class)->isAbstract()) {
+                continue;
+            }
+
             $instance = new $class;
             $map[$instance->getTable()] = ['model' => $class, 'fk' => $tenancyManager->foreignKeyFor($instance)];
         }
@@ -279,8 +289,15 @@ final class AuditCommand extends Command
         $directory = app_path('Models');
 
         if (is_dir($directory)) {
-            foreach (glob($directory.'/*.php') ?: [] as $file) {
-                $class = 'App\\Models\\'.pathinfo($file, PATHINFO_FILENAME);
+            // Fall back to Laravel's default, as model factories do.
+            $namespace = rescue(fn (): string => app()->getNamespace(), 'App\\', report: false);
+
+            foreach (File::allFiles($directory) as $file) {
+                if ($file->getExtension() !== 'php') {
+                    continue;
+                }
+
+                $class = $namespace.'Models\\'.str_replace(['/', '.php'], ['\\', ''], $file->getRelativePathname());
 
                 if (class_exists($class) && is_subclass_of($class, Model::class) && $this->usesTrait($class)) {
                     $found[$class] = $class;
@@ -314,11 +331,19 @@ final class AuditCommand extends Command
 
         foreach (Schema::getTables() as $table) {
             if (\is_array($table) && \is_string($table['name'] ?? null)) {
-                $names[] = $table['name'];
+                $names[] = $this->withoutPrefix($table['name']);
             }
         }
 
         return $names;
+    }
+
+    /**
+     * Schema reads return prefixed names; models and Schema calls use bare ones.
+     */
+    private function withoutPrefix(string $table): string
+    {
+        return Str::chopStart($table, DB::getTablePrefix());
     }
 
     private function tableHasColumn(string $table, string $column): bool

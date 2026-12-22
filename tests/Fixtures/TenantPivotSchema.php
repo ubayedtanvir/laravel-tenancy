@@ -67,6 +67,12 @@ final class TenantPivotSchema
             $blueprint->timestamps();
         });
 
+        Schema::create('invoices', function (Blueprint $blueprint): void {
+            $blueprint->id();
+            $blueprint->tenant();
+            $blueprint->timestamps();
+        });
+
         Schema::create('related_categories', function (Blueprint $blueprint): void {
             $blueprint->string('code');
             $blueprint->string('related_code');
