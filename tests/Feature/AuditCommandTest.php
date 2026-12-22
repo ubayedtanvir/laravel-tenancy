@@ -3,9 +3,11 @@
 declare(strict_types=1);
 
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use UbayedTanvir\LaravelTenancy\Database\TenantMorphPivot;
 use UbayedTanvir\LaravelTenancy\Database\TenantPivot;
+use UbayedTanvir\LaravelTenancy\Tests\Fixtures\App\Models\Billing\Document;
 use UbayedTanvir\LaravelTenancy\Tests\Fixtures\Models\Category;
 use UbayedTanvir\LaravelTenancy\Tests\Fixtures\Models\Comment;
 use UbayedTanvir\LaravelTenancy\Tests\Fixtures\Models\LegacyPost;
@@ -28,8 +30,9 @@ beforeEach(function (): void {
     class_exists(RoleUser::class);
     class_exists(Taggable::class);
 
-    // member_roles is a pivot served by the package's default pivot model.
-    config(['tenancy.audit.ignore_tables' => ['tenant_user', 'member_roles']]);
+    // member_roles is a pivot served by the package's default pivot model,
+    // and the model of invoices is loaded only by the test that finds it.
+    config(['tenancy.audit.ignore_tables' => ['tenant_user', 'member_roles', 'invoices']]);
 });
 
 it('passes a correctly isolated schema', function (): void {
@@ -145,4 +148,83 @@ it('does not warn about a foreign key to a table that is not scoped', function (
     $this->artisan('tenancy:audit')
         ->doesntExpectOutputToContain('references scoped table')
         ->assertSuccessful();
+});
+
+it('skips an abstract base model', function (): void {
+    class_exists(Document::class);
+
+    $this->artisan('tenancy:audit')->assertSuccessful();
+});
+
+it("finds models in subfolders and under the app's own namespace", function (): void {
+    config(['tenancy.audit.ignore_tables' => ['tenant_user', 'member_roles']]);
+
+    app()->useAppPath(__DIR__.'/../Fixtures/App');
+    (function (): void {
+        $this->namespace = 'UbayedTanvir\\LaravelTenancy\\Tests\\Fixtures\\App\\';
+    })->call(app());
+
+    $this->artisan('tenancy:audit')
+        ->doesntExpectOutputToContain('Table [invoices] has a [tenant_id] column but no model uses BelongsToTenant')
+        ->assertSuccessful();
+});
+
+it("runs when the app's namespace can't be detected", function (): void {
+    // composer.json doesn't map this folder, so getNamespace() throws.
+    app()->useAppPath(__DIR__.'/../Fixtures/App');
+
+    $this->artisan('tenancy:audit')->assertSuccessful();
+});
+
+describe('a connection with a table prefix', function (): void {
+    beforeEach(function (): void {
+        DB::connection()->setTablePrefix('app_');
+    });
+
+    afterEach(function (): void {
+        // Rolling the migrations back looks for them without the prefix.
+        DB::connection()->setTablePrefix('');
+    });
+
+    it('flags a table with the tenant column but no trait', function (): void {
+        Schema::create('audit_logs', function (Blueprint $blueprint): void {
+            $blueprint->id();
+            $blueprint->foreignId('tenant_id');
+        });
+
+        $this->artisan('tenancy:audit')
+            ->expectsOutputToContain('Table [audit_logs] has a [tenant_id] column but no model uses BelongsToTenant')
+            ->assertFailed();
+    });
+
+    it('ignores a table by its name without the prefix', function (): void {
+        config(['tenancy.audit.ignore_tables' => ['audit_logs']]);
+
+        Schema::create('audit_logs', function (Blueprint $blueprint): void {
+            $blueprint->id();
+            $blueprint->foreignId('tenant_id');
+        });
+
+        $this->artisan('tenancy:audit')->doesntExpectOutputToContain('Table [audit_logs]');
+    });
+
+    it('warns about a foreign key to a scoped table without the tenant column', function (): void {
+        Schema::create('tenants', fn (Blueprint $blueprint) => $blueprint->id());
+        Schema::create('posts', function (Blueprint $blueprint): void {
+            $blueprint->id();
+            $blueprint->tenant();
+        });
+        Schema::create('comments', function (Blueprint $blueprint): void {
+            $blueprint->id();
+            $blueprint->tenant();
+            $blueprint->foreignId('post_id')->constrained();
+        });
+
+        $this->artisan('tenancy:audit')
+            ->expectsOutputToContain('Foreign key on [comments] (post_id) references scoped table [posts] without the tenant column');
+    });
+});
+
+it('has no ignored tables by default', function (): void {
+    expect((require dirname(__DIR__, 2).'/config/tenancy.php')['audit']['ignore_tables'] ?? null)->toBe([]);
 });

@@ -499,6 +499,14 @@ Checks for missing traits, non-composite unique indexes, column type mismatches,
 php artisan tenancy:audit --fail-on=warn
 ```
 
+A pivot table without a model of its own, such as the one between users and tenants, is reported as missing the trait. List it in `config/tenancy.php`:
+
+```php
+'audit' => [
+    'ignore_tables' => ['team_user'],
+],
+```
+
 ---
 
 ## Testing

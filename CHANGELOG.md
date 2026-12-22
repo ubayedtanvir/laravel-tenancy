@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `tenancy.audit.ignore_tables` is now in the published config and the README. `tenancy:audit` already read it and suggested it.
+
+### Fixed
+- `tenancy:audit` crashed when an abstract model used `BelongsToTenant`. It now skips the abstract model and checks the models that extend it.
+- `tenancy:audit` missed models in subfolders of `app/Models` and in apps with a root namespace other than `App`, and reported their tables as missing the trait.
+- On a connection with a table prefix, `tenancy:audit` never reported a table missing the trait, or a foreign key that leaves out the tenant column.
+
 ## [0.8.3] - 2026-12-21
 
 ### Fixed
