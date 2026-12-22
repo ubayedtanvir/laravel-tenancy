@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-22
+
 ### Added
 - `tenancy.audit.ignore_tables` is now in the published config and the README. `tenancy:audit` already read it and suggested it.
 
