@@ -5,7 +5,7 @@ All notable changes to `laravel-tenancy` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.8.6] - 2026-12-23
 
 ### Fixed
 - With `tenant.strict-switch`, a form submitted to a tenant that wasn't confirmed kept the form's own URL in `tenancy.intended`, so confirming the switch redirected to a POST-only URL and returned a 405. It now keeps the page the form was on, as Laravel's `redirect()->guest()` does. A JSON request also keeps the page that sent it.
