@@ -47,8 +47,11 @@ final readonly class RequireExplicitSwitch
             return $next($request);
         }
 
-        // Preserve the intended URL so the confirmation screen can complete the navigation.
-        $session->put('tenancy.intended', $request->fullUrl());
+        // The confirmation screen returns the user here with a GET, so send a
+        // form or JSON request back to its page, as redirect()->guest() does.
+        $session->put('tenancy.intended', $request->isMethod('GET') && ! $request->expectsJson()
+            ? $request->fullUrl()
+            : url()->previous());
 
         $route = config('tenancy.switch_confirmation_route', 'tenant.switch.confirm');
         $parameter = config('tenancy.route_parameter', 'tenant');

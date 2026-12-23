@@ -361,7 +361,7 @@ $team->members->each(fn ($user) => $user->switchToDefault());
 
 ### Strict switch
 
-`tenant.strict-switch` redirects to `tenancy.switch_confirmation_route` until the session confirms the request tenant, and stores the requested URL in `tenancy.intended`. Confirm in the action the user submits (behind `tenant.member`):
+`tenant.strict-switch` redirects to `tenancy.switch_confirmation_route` until the session confirms the request tenant, and stores the requested URL in `tenancy.intended` (for a form or JSON request, the page that sent it; the submitted data isn't kept). Confirm in the action the user submits (behind `tenant.member`):
 
 ```php
 Route::post('/{tenant}/switch', function (Request $request) {
