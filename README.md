@@ -563,7 +563,7 @@ This preference is only used for landing — never for scoping or authorization.
 
 ### Confirming a switch
 
-When tenants are hard security or legal boundaries, the `tenant.strict-switch` middleware makes users confirm before they work in a tenant other than the one their session started in. Until the switch is confirmed, it redirects to the `tenancy.switch_confirmation_route` route (`tenant.switch.confirm` by default) and keeps the requested URL in the session as `tenancy.intended`.
+When tenants are hard security or legal boundaries, the `tenant.strict-switch` middleware makes users confirm before they work in a tenant other than the one their session started in. Until the switch is confirmed, it redirects to the `tenancy.switch_confirmation_route` route (`tenant.switch.confirm` by default) and keeps the requested URL in the session as `tenancy.intended`. For a form submission or a JSON request, it keeps the URL of the page that sent it instead. The submitted data isn't kept, so the user submits the form again.
 
 Confirm the switch with `Tenancy::confirmSwitch()` in the action the user submits:
 

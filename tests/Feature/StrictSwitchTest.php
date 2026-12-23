@@ -40,6 +40,8 @@ beforeEach(function (): void {
         Route::middleware(RequireExplicitSwitch::class)->group(function (): void {
             Route::get('/{tenant}/invoices', fn (): string => 'invoices');
             Route::post('/{tenant}/invoices', fn (): string => 'stored');
+            Route::get('/{tenant}/invoices/create', fn (): string => 'invoice form');
+            Route::match(['put', 'patch', 'delete'], '/{tenant}/invoices/1', fn (): string => 'changed');
         });
     });
 
@@ -134,4 +136,36 @@ it('keeps the intended URL for the confirmation screen', function (): void {
     $this->actingAs($this->user)->get('/b/invoices?page=2')
         ->assertRedirect('/b/switch')
         ->assertSessionHas('tenancy.intended', url('/b/invoices?page=2'));
+});
+
+it('returns to the form after confirming a switch from a submitted form', function (string $method, string $uri): void {
+    // The form was opened in a, then another tab confirmed b.
+    $this->actingAs($this->user)->get('/a/invoices/create')->assertOk();
+    $this->post('/b/switch')->assertOk();
+
+    $this->withHeader('referer', url('/a/invoices/create?draft=1'))->{$method}($uri)
+        ->assertRedirect('/a/switch')
+        ->assertSessionHas('tenancy.intended', url('/a/invoices/create?draft=1'));
+
+    $this->post('/a/switch')->assertOk();
+    $this->get(session('tenancy.intended'))->assertOk()->assertSee('invoice form');
+})->with([
+    'post' => ['post', '/a/invoices'],
+    'put' => ['put', '/a/invoices/1'],
+    'patch' => ['patch', '/a/invoices/1'],
+    'delete' => ['delete', '/a/invoices/1'],
+]);
+
+it('returns to the last page visited when a submitted form sends no referer', function (): void {
+    $this->actingAs($this->user)->get('/b/dashboard')->assertOk();
+
+    $this->post('/b/invoices')
+        ->assertRedirect('/b/switch')
+        ->assertSessionHas('tenancy.intended', url('/b/dashboard'));
+});
+
+it('returns to the page that sent a JSON request', function (): void {
+    $this->actingAs($this->user)->withHeader('referer', url('/b/dashboard'))->getJson('/b/invoices')
+        ->assertRedirect('/b/switch')
+        ->assertSessionHas('tenancy.intended', url('/b/dashboard'));
 });
