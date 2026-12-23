@@ -5,7 +5,7 @@ All notable changes to `laravel-tenancy` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.8.5] - 2026-12-23
 
 ### Fixed
 - The tenant column, and the current tenant column of a model using `TracksCurrentTenant`, stayed mass assignable on a model with the `#[Unguarded]` or `#[Guarded]` attribute. Both are now guarded however the model sets its guards. A write to another tenant was refused all along.
