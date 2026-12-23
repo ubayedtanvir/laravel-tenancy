@@ -110,9 +110,16 @@ trait BelongsToTenant
      */
     public function initializeBelongsToTenant(): void
     {
+        // Laravel reads #[Guarded] and #[Unguarded] only while the model has
+        // its default guards, so read them before adding the column.
+        $this->initializeGuardsAttributes();
+
+        // Laravel also accepts `$guarded = false`.
+        $this->guarded = \is_array($this->guarded) ? $this->guarded : [];
+
         // ['*'] already guards the column. Adding to it would leave every
         // other column mass assignable.
-        if (! \in_array('*', $this->getGuarded(), strict: true)) {
+        if (! \in_array('*', $this->guarded, strict: true)) {
             $this->mergeGuarded([$this->getTenantForeignKey()]);
         }
     }

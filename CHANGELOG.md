@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The tenant column, and the current tenant column of a model using `TracksCurrentTenant`, stayed mass assignable on a model with the `#[Unguarded]` or `#[Guarded]` attribute. Both are now guarded however the model sets its guards. A write to another tenant was refused all along.
+- A model with `protected $guarded = false` threw a `TypeError` when it used `BelongsToTenant` or `TracksCurrentTenant`.
+- A model left with Laravel's default `$guarded = ['*']` accepted every column for the life of an instance created unguarded, as `forceCreate()` and factories do. Such an instance is now totally guarded again, as in Laravel: `update()` with an array throws a `MassAssignmentException`, unless the model lists its `$fillable` columns.
+
 ## [0.8.4] - 2026-12-22
 
 ### Added
