@@ -25,7 +25,7 @@ beforeEach(function (): void {
         'queue.default' => 'database',
         'queue.connections.database' => [
             'driver' => 'database',
-            'connection' => 'testing',
+            'connection' => config('database.default'),
             'table' => 'jobs',
             'queue' => 'default',
             'retry_after' => 90,
@@ -33,7 +33,7 @@ beforeEach(function (): void {
         ],
         'queue.failed' => [
             'driver' => 'database-uuids',
-            'database' => 'testing',
+            'database' => config('database.default'),
             'table' => 'failed_jobs',
         ],
     ]);

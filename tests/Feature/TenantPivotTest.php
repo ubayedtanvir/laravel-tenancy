@@ -36,30 +36,32 @@ beforeEach(function (): void {
 });
 
 /**
- * Pivot rows as stored, keyed by tenant: [tenant_id => level].
+ * Pivot rows as stored, keyed by tenant: [slug => level].
  *
- * @return array<int, string|null>
+ * @return array<string, string|null>
  */
 function roleLevels(User $user, Role $role): array
 {
     return DB::table('role_user')
         ->where('user_id', $user->getKey())
         ->where('role_id', $role->getKey())
-        ->orderBy('tenant_id')
-        ->pluck('level', 'tenant_id')
+        ->join('tenants', 'tenants.id', '=', 'tenant_id')
+        ->orderBy('slug')
+        ->pluck('level', 'slug')
         ->all();
 }
 
 /**
- * @return array<int, string|null>
+ * @return array<string, string|null>
  */
 function tagLevels(User $user, Tag $tag): array
 {
     return DB::table('taggables')
         ->where('taggable_id', $user->getKey())
         ->where('tag_id', $tag->getKey())
-        ->orderBy('tenant_id')
-        ->pluck('level', 'tenant_id')
+        ->join('tenants', 'tenants.id', '=', 'tenant_id')
+        ->orderBy('slug')
+        ->pluck('level', 'slug')
         ->all();
 }
 
@@ -125,7 +127,7 @@ describe('reads', function (): void {
         $this->user->tags()->attach($this->tag, ['level' => 'a0']);
 
         expect($this->user->tags()->sole()->pivot)->toBeInstanceOf(Taggable::class)
-            ->and(tagLevels($this->user, $this->tag))->toBe([1 => 'a0', 2 => 'b0']);
+            ->and(tagLevels($this->user, $this->tag))->toBe(['a' => 'a0', 'b' => 'b0']);
     });
 
     it('throws with no tenant in strict mode and crosses tenants only explicitly', function (): void {
@@ -140,7 +142,7 @@ describe('writes', function (): void {
     it('stamps attached rows with the current tenant', function (): void {
         Tenancy::runFor($this->a, fn () => $this->user->roles()->attach($this->admin, ['level' => 'a0']));
 
-        expect(roleLevels($this->user, $this->admin))->toBe([1 => 'a0']);
+        expect(roleLevels($this->user, $this->admin))->toBe(['a' => 'a0']);
     });
 
     it('computes `sync()`, `toggle()` and `detach()` from the current tenant only', function (): void {
@@ -153,8 +155,8 @@ describe('writes', function (): void {
         $this->user->roles()->sync([$this->viewer->getKey()]);
         $this->user->roles()->detach();
 
-        expect(roleLevels($this->user, $this->admin))->toBe([2 => null])
-            ->and(roleLevels($this->user, $this->viewer))->toBe([2 => null]);
+        expect(roleLevels($this->user, $this->admin))->toBe(['b' => null])
+            ->and(roleLevels($this->user, $this->viewer))->toBe(['b' => null]);
     });
 
     it("changes only the current tenant's row through `updateExistingPivot()`", function (): void {
@@ -162,7 +164,7 @@ describe('writes', function (): void {
 
         Tenancy::runFor($this->a, fn () => $this->user->roles()->updateExistingPivot($this->admin, ['level' => 'x']));
 
-        expect(roleLevels($this->user, $this->admin))->toBe([1 => 'x', 2 => 'b0']);
+        expect(roleLevels($this->user, $this->admin))->toBe(['a' => 'x', 'b' => 'b0']);
     });
 
     it("saves a pivot only to its own tenant's row", function (): void {
@@ -173,7 +175,7 @@ describe('writes', function (): void {
 
         Tenancy::runFor($this->b, fn () => $pivot->save());
 
-        expect(roleLevels($this->user, $this->admin))->toBe([1 => 'x', 2 => 'b0']);
+        expect(roleLevels($this->user, $this->admin))->toBe(['a' => 'x', 'b' => 'b0']);
     });
 
     it('saves a pivot read inside `crossTenant()` only to its own row', function (): void {
@@ -186,7 +188,7 @@ describe('writes', function (): void {
             $pivot->save();
         });
 
-        expect(roleLevels($this->user, $this->admin))->toBe([1 => 'x', 2 => 'b0']);
+        expect(roleLevels($this->user, $this->admin))->toBe(['a' => 'x', 'b' => 'b0']);
     });
 
     it('refuses a composite pivot write with an unknown tenant inside `crossTenant()`', function (): void {
@@ -202,7 +204,7 @@ describe('writes', function (): void {
 
         expect(fn () => Tenancy::crossTenant(fn () => $pivot->save()))->toThrow(UnsupportedTenantQuery::class)
             ->and(fn () => Tenancy::crossTenant(fn () => $pivot->delete()))->toThrow(UnsupportedTenantQuery::class)
-            ->and(roleLevels($this->user, $this->admin))->toBe([1 => 'a0', 2 => 'b0']);
+            ->and(roleLevels($this->user, $this->admin))->toBe(['a' => 'a0', 'b' => 'b0']);
     });
 
     it('binds a pivot with an unknown tenant to the current tenant outside `crossTenant()`', function (): void {
@@ -218,7 +220,7 @@ describe('writes', function (): void {
 
         Tenancy::runFor($this->a, fn () => $pivot->save());
 
-        expect(roleLevels($this->user, $this->admin))->toBe([1 => 'x', 2 => 'b0']);
+        expect(roleLevels($this->user, $this->admin))->toBe(['a' => 'x', 'b' => 'b0']);
     });
 
     it("changes only the current tenant's polymorphic pivot", function (): void {
@@ -228,7 +230,7 @@ describe('writes', function (): void {
         Tenancy::runFor($this->a, fn () => $this->user->tags()->updateExistingPivot($this->tag, ['level' => 'x']));
         Tenancy::runFor($this->a, fn () => $this->user->tags()->detach($this->tag));
 
-        expect(tagLevels($this->user, $this->tag))->toBe([2 => 'b0']);
+        expect(tagLevels($this->user, $this->tag))->toBe(['b' => 'b0']);
     });
 });
 
@@ -254,7 +256,7 @@ describe('reloading', function (): void {
         $pivot->level = 'x';
         $pivot->save();
 
-        expect(roleLevels($this->user, $this->admin))->toBe([1 => 'x', 2 => 'b0']);
+        expect(roleLevels($this->user, $this->admin))->toBe(['a' => 'x', 'b' => 'b0']);
     });
 
     it("reloads a polymorphic pivot from its own tenant's row", function (): void {
@@ -285,7 +287,7 @@ describe('deleting', function (): void {
             $this->user->roles()->wherePivot('tenant_id', $this->a->getKey())->sole()->pivot->delete();
         });
 
-        expect(roleLevels($this->user, $this->admin))->toBe([2 => 'b0']);
+        expect(roleLevels($this->user, $this->admin))->toBe(['b' => 'b0']);
     });
 
     it("detaches only the filtered tenant's row inside `crossTenant()`", function (): void {
@@ -293,7 +295,7 @@ describe('deleting', function (): void {
 
         Tenancy::crossTenant(fn () => $this->user->roles()->wherePivot('tenant_id', $this->a->getKey())->detach($this->admin));
 
-        expect(roleLevels($this->user, $this->admin))->toBe([2 => 'b0']);
+        expect(roleLevels($this->user, $this->admin))->toBe(['b' => 'b0']);
     });
 
     it("deletes only the pivot's own row under another tenant", function (): void {
@@ -303,7 +305,7 @@ describe('deleting', function (): void {
 
         Tenancy::runFor($this->b, fn () => $pivot->delete());
 
-        expect(roleLevels($this->user, $this->admin))->toBe([2 => 'b0']);
+        expect(roleLevels($this->user, $this->admin))->toBe(['b' => 'b0']);
     });
 
     it("deletes only a polymorphic pivot's own row", function (): void {
@@ -314,7 +316,7 @@ describe('deleting', function (): void {
 
         Tenancy::crossTenant(fn () => $pivot->delete());
 
-        expect(tagLevels($this->user, $this->tag))->toBe([2 => 'b0']);
+        expect(tagLevels($this->user, $this->tag))->toBe(['b' => 'b0']);
     });
 });
 
@@ -352,7 +354,7 @@ describe('held relations', function (): void {
         Tenancy::runFor($this->b, fn () => $relation->attach($this->admin, ['level' => 'b0']));
         Tenancy::runFor($this->b, fn () => $relation->updateExistingPivot($this->admin, ['level' => 'x']));
 
-        expect(roleLevels($this->user, $this->admin))->toBe([2 => 'x']);
+        expect(roleLevels($this->user, $this->admin))->toBe(['b' => 'x']);
     });
 });
 
@@ -390,7 +392,7 @@ describe('OR conditions', function (): void {
         $this->user->roles()->wherePivot('level', 'b0')->orWherePivot('level', 'nope')->updateExistingPivot($this->admin, ['level' => 'x']);
         $this->user->roles()->wherePivot('level', 'b0')->orWherePivot('level', 'nope')->detach($this->admin);
 
-        expect(roleLevels($this->user, $this->admin))->toBe([1 => 'a0', 2 => 'b0']);
+        expect(roleLevels($this->user, $this->admin))->toBe(['a' => 'a0', 'b' => 'b0']);
     });
 
     it('keeps OR closures in `whereHas()` and `withCount()` correct', function (): void {

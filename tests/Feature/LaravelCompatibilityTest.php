@@ -41,7 +41,7 @@ beforeEach(function (): void {
  */
 function bTitles(): array
 {
-    return DB::table('posts')->where('tenant_id', 2)->orderBy('id')->pluck('title')->all();
+    return DB::table('posts')->where('tenant_id', Tenant::query()->where('slug', 'b')->value('id'))->orderBy('id')->pluck('title')->all();
 }
 
 describe('creating and finding', function (): void {
@@ -183,14 +183,18 @@ describe('writing', function (): void {
         Post::query()->create(['title' => 'a1']);
 
         expect(Post::query()->where('title', 'a1')->update(['title' => 'a2']))->toBe(1)
-            ->and(Post::query()->increment('id', 0))->toBe(1)
-            ->and(Post::query()->touch())->toBe(1)
+            ->and(Post::query()->increment('id', 100))->toBe(1);
+
+        // MySQL counts only the rows a query changes.
+        $this->travel(1)->minutes();
+
+        expect(Post::query()->touch())->toBe(1)
             ->and(bTitles())->toBe(['b1']);
     });
 
     it('destroys models by key only in the tenant', function (): void {
         $mine = Post::query()->create(['title' => 'a1']);
-        $theirs = DB::table('posts')->where('tenant_id', 2)->value('id');
+        $theirs = DB::table('posts')->where('tenant_id', $this->b->getKey())->value('id');
 
         expect(Post::destroy([$mine->getKey(), $theirs]))->toBe(1)
             ->and(bTitles())->toBe(['b1']);
@@ -220,7 +224,7 @@ describe('writing', function (): void {
 describe('Laravel integrations', function (): void {
     it('resolves route model bindings inside the tenant only', function (): void {
         $mine = Post::query()->create(['title' => 'a1']);
-        $theirs = DB::table('posts')->where('tenant_id', 2)->value('id');
+        $theirs = DB::table('posts')->where('tenant_id', $this->b->getKey())->value('id');
 
         Route::get('/posts/{post}', fn (Post $post) => $post->title)->middleware('web');
 
@@ -246,7 +250,7 @@ describe('Laravel integrations', function (): void {
 
     it('leaves the query builder for plain tables untouched', function (): void {
         expect(DB::table('posts')->count())->toBe(1)
-            ->and(DB::table('posts')->where('title', 'b1')->update(['title' => 'b1']))->toBe(1);
+            ->and(DB::table('posts')->where('title', 'b1')->update(['title' => 'b2']))->toBe(1);
     });
 });
 

@@ -349,7 +349,7 @@ describe('a worker job', function (): void {
             'queue.default' => 'database',
             'queue.connections.database' => [
                 'driver' => 'database',
-                'connection' => 'testing',
+                'connection' => config('database.default'),
                 'table' => 'jobs',
                 'queue' => 'default',
                 'retry_after' => 90,

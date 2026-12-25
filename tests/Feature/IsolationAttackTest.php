@@ -39,7 +39,7 @@ beforeEach(function (): void {
  */
 function tenantBTitles(): array
 {
-    return DB::table('posts')->where('tenant_id', 2)->orderBy('id')->pluck('title')->all();
+    return DB::table('posts')->where('tenant_id', Tenant::query()->where('slug', 'b')->value('id'))->orderBy('id')->pluck('title')->all();
 }
 
 describe('OR conditions in every shape', function (): void {
@@ -212,6 +212,6 @@ describe('tenant keys in generated SQL', function (): void {
 
         $sql = new TenantConstraint('role_user.tenant_id', RoleUser::class)->getValue(DB::connection()->getQueryGrammar());
 
-        expect($sql)->toBe(\sprintf('"role_user"."tenant_id" = %s', DB::connection()->getPdo()->quote("x' OR '1'='1")));
+        expect($sql)->toBe(\sprintf('%s = %s', DB::getQueryGrammar()->wrap('role_user.tenant_id'), DB::connection()->getPdo()->quote("x' OR '1'='1")));
     });
 });

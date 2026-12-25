@@ -28,7 +28,16 @@ composer test:type-coverage  # 100% type coverage check
 pest --parallel           # tests only
 ```
 
-All of these need to pass before a PR can be merged. CI runs the same `composer test` command.
+All of these need to pass before a PR can be merged. CI runs the same checks, and runs the feature tests on MySQL and PostgreSQL as well.
+
+To run them on one of those databases, point the suite at an empty database. The tests drop every table in it:
+
+```bash
+DB_CONNECTION=pgsql DB_DATABASE=tenancy_test DB_USERNAME=postgres DB_PASSWORD=secret \
+    vendor/bin/pest --testsuite=Feature
+```
+
+Leave out `--parallel` there, because the processes would share the database.
 
 ## Code Style
 
@@ -44,7 +53,7 @@ PHPStan runs at **level 10** with [Larastan](https://github.com/larastan/larasta
 
 ## Writing Tests
 
-Tests live in `tests/` and use [Pest](https://pestphp.com/). Feature tests use Orchestra Testbench with an in-memory SQLite database. Test fixtures (models, migrations, commands) live in `tests/Fixtures/`.
+Tests live in `tests/` and use [Pest](https://pestphp.com/). Feature tests use Orchestra Testbench with an in-memory SQLite database by default. Compare keys with `getKey()` rather than fixed ids, which differ on MySQL and PostgreSQL. Test fixtures (models, migrations, commands) live in `tests/Fixtures/`.
 
 If you're fixing a bug, write a test that fails without your fix first.
 
