@@ -36,12 +36,13 @@ This calls `Tenancy::initialize($tenant)` under the hood.
 
 ## Asserting Tenant Isolation
 
-`assertTenantIsolated()` verifies four properties in one call:
+`assertTenantIsolated()` verifies five properties in one call:
 
 1. **Read isolation** — tenant A cannot see tenant B's records
 2. **Count isolation** — tenant A sees zero records from B
 3. **Cross-tenant write rejection** — creating a record with B's key while acting as A throws `CrossTenantWriteDenied`
-4. **Missing context exception** — querying without any tenant bound throws `TenantContextMissing`
+4. **Ownership immutability** — moving B's record to A throws `TenantOwnershipImmutable`
+5. **Missing context exception** — querying without any tenant bound throws `TenantContextMissing`
 
 ```php
 uses(InteractsWithTenancy::class);

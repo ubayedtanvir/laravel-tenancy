@@ -5,6 +5,14 @@ All notable changes to `laravel-tenancy` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- The package now requires `laravel/framework` instead of single `illuminate/*` packages. It already used parts of Laravel that aren't published on their own, so nothing changes for a Laravel app.
+
+### Fixed
+- `assertTenantIsolated()` now checks that a row can't move to another tenant, as the README says it does.
+
 ## [0.8.6] - 2026-12-23
 
 ### Fixed

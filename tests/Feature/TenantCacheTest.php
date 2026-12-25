@@ -47,7 +47,7 @@ function slugLookups(string $slug): int
     resolve(TenantRepository::class)->findByRouteKey($slug);
 
     $count = collect(DB::getQueryLog())
-        ->filter(fn (array $query): bool => str_contains($query['query'], '"slug" = ?'))
+        ->filter(fn (array $query): bool => str_contains($query['query'], DB::getQueryGrammar()->wrap('slug').' = ?'))
         ->count();
 
     DB::disableQueryLog();

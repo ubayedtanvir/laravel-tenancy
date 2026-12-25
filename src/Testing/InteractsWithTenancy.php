@@ -9,6 +9,7 @@ use PHPUnit\Framework\TestCase;
 use UbayedTanvir\LaravelTenancy\Contracts\IsTenant;
 use UbayedTanvir\LaravelTenancy\Exceptions\CrossTenantWriteDenied;
 use UbayedTanvir\LaravelTenancy\Exceptions\TenantContextMissing;
+use UbayedTanvir\LaravelTenancy\Exceptions\TenantOwnershipImmutable;
 use UbayedTanvir\LaravelTenancy\Facades\Tenancy;
 
 /**
@@ -41,6 +42,10 @@ trait InteractsWithTenancy
             );
         });
 
+        Tenancy::runFor($b, fn () => $this->assertThrewOwnershipImmutable(
+            fn () => $foreign->forceFill([$foreignKey => $a->getKey()])->save(),
+        ));
+
         Tenancy::end();
 
         $this->assertThrewMissingContext(fn () => $model::query()->count());
@@ -55,6 +60,17 @@ trait InteractsWithTenancy
         }
 
         $this->fail('Expected a CrossTenantWriteDenied when writing into another tenant.');
+    }
+
+    private function assertThrewOwnershipImmutable(callable $callback): void
+    {
+        try {
+            $callback();
+        } catch (TenantOwnershipImmutable) {
+            return;
+        }
+
+        $this->fail('Expected a TenantOwnershipImmutable when moving a row to another tenant.');
     }
 
     private function assertThrewMissingContext(callable $callback): void

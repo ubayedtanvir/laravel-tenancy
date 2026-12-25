@@ -9,15 +9,17 @@ use Illuminate\Support\Facades\Schema;
 
 /*
  * SQLite can't turn foreign keys on inside the RefreshDatabase transaction,
- * so these tables live on a connection of their own that enforces them.
+ * so there these tables live on a connection of their own that enforces them.
  */
 beforeEach(function (): void {
-    config(['database.connections.constrained' => [
-        'driver' => 'sqlite',
-        'database' => ':memory:',
-        'foreign_key_constraints' => true,
-    ]]);
-    config(['database.default' => 'constrained']);
+    if (DB::getDriverName() === 'sqlite') {
+        config(['database.connections.constrained' => [
+            'driver' => 'sqlite',
+            'database' => ':memory:',
+            'foreign_key_constraints' => true,
+        ]]);
+        config(['database.default' => 'constrained']);
+    }
 
     Schema::create('projects', function (Blueprint $blueprint): void {
         $blueprint->id();
@@ -44,8 +46,12 @@ it('accepts a reference to a row of the same tenant', function (): void {
 });
 
 it("refuses a reference to another tenant's row at the database", function (): void {
-    DB::table('tasks')->insert(['tenant_id' => $this->a, 'project_id' => $this->bProject]);
-})->throws(QueryException::class);
+    expect(fn () => DB::table('tasks')->insert(['tenant_id' => $this->a, 'project_id' => $this->bProject]))
+        ->toThrow(QueryException::class);
+
+    // PostgreSQL accepts no more queries in a transaction after an error.
+    DB::rollBack();
+});
 
 it('allows a null reference', function (): void {
     DB::table('tasks')->insert(['tenant_id' => $this->a, 'project_id' => null]);

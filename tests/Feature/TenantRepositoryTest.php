@@ -45,7 +45,7 @@ function lookUpRouteKey(string $key, string $column = 'slug'): array
     $tenant = resolve(TenantRepository::class)->findByRouteKey($key);
 
     $queries = collect(DB::getQueryLog())
-        ->filter(fn (array $query): bool => str_contains($query['query'], '"'.$column.'" = ?'))
+        ->filter(fn (array $query): bool => str_contains($query['query'], DB::getQueryGrammar()->wrap($column).' = ?'))
         ->count();
 
     DB::disableQueryLog();
@@ -75,9 +75,9 @@ it('caches only the spelling of the route key the tenant has', function (): void
 
     $tenant = Tenant::query()->create(['slug' => 'acme']);
 
-    // SQLite compares the integer column numerically, so `01` matches 1.
-    expect(lookUpRouteKey('01', 'id'))->toBe([$tenant->getKey(), 1])
-        ->and(lookUpRouteKey('01', 'id'))->toBe([$tenant->getKey(), 1])
+    // The database compares the integer column numerically, so `01` matches 1.
+    expect(lookUpRouteKey('0'.$tenant->getKey(), 'id'))->toBe([$tenant->getKey(), 1])
+        ->and(lookUpRouteKey('0'.$tenant->getKey(), 'id'))->toBe([$tenant->getKey(), 1])
         ->and($this->cacheWrites)->toBe([]);
 
     expect(lookUpRouteKey((string) $tenant->getKey(), 'id'))->toBe([$tenant->getKey(), 1])

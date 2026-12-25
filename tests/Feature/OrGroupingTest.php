@@ -187,7 +187,7 @@ describe('writes that skip global scopes', function (): void {
 
         $sql = DB::pretend(fn () => $builder->updateFrom(['title' => 'z']))[0]['query'];
 
-        expect($sql)->toContain('where ("title" = \'x\' or "title" = \'y\') and "posts"."tenant_id" = 1');
+        expect($sql)->toContain('where ("title" = \'x\' or "title" = \'y\') and "posts"."tenant_id" = '.$this->a->getKey());
     });
 
     it('keeps the existing guarantees on these paths', function (): void {

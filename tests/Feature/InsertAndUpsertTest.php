@@ -50,7 +50,9 @@ describe('stamping inserted rows', function (): void {
         'insert many rows' => fn (Builder $query) => $query->insert([['title' => 'x'], ['title' => 'y']]),
         'insertGetId' => fn (Builder $query) => $query->insertGetId(['title' => 'x']),
         'insertOrIgnore' => fn (Builder $query) => $query->insertOrIgnore([['title' => 'x'], ['title' => 'y']]),
-        'insertOrIgnoreReturning' => fn (Builder $query) => $query->insertOrIgnoreReturning([['title' => 'x']], ['id']),
+        'insertOrIgnoreReturning' => fn (Builder $query) => DB::getDriverName() === 'mysql'
+            ? test()->markTestSkipped('MySQL cannot return the inserted rows.')
+            : $query->insertOrIgnoreReturning([['title' => 'x']], ['id']),
         'upsert' => fn (Builder $query) => $query->upsert([['title' => 'x']], ['id'], ['title']),
         'a null tenant column' => fn (Builder $query) => $query->insert(['title' => 'x', 'tenant_id' => null]),
         'toBase()' => fn (Builder $query) => $query->toBase()->insert(['title' => 'x']),
@@ -167,7 +169,8 @@ describe('upserts', function (): void {
             ['id' => 100, 'title' => 'new'],
         ], ['id'], ['title']);
 
-        expect($affected)->toBe(2)
+        // MySQL counts an updated row twice.
+        expect($affected)->toBe(DB::getDriverName() === 'mysql' ? 3 : 2)
             ->and(Post::query()->orderBy('id')->pluck('title', 'id')->all())->toBe([$own->getKey() => 'after', 100 => 'new']);
     });
 
@@ -179,10 +182,10 @@ describe('upserts', function (): void {
         Post::query()->upsert([['id' => $own->getKey(), 'title' => 'ignored']], ['id'], ['title' => 'value']);
         $value = $own->fresh()?->title;
 
-        Post::query()->upsert([['id' => $own->getKey(), 'title' => 'ignored']], ['id'], ['title' => DB::raw("posts.title || '-raw'")]);
+        Post::query()->upsert([['id' => $own->getKey(), 'title' => 'ignored']], ['id'], ['title' => DB::raw('upper(posts.title)')]);
 
         expect($value)->toBe('value')
-            ->and($own->fresh()?->title)->toBe('value-raw');
+            ->and($own->fresh()?->title)->toBe('VALUE');
     });
 
     it('refuses an update clause that moves rows to another tenant', function (): void {
@@ -218,11 +221,11 @@ describe('upserts', function (): void {
 
         $log = $connection->pretend(fn () => $query->upsert([['id' => 1, 'title' => 'x']], ['id'], ['title', 'updated_at' => 'now']));
 
-        expect($log[0]['query'])->toEndWith($sql);
+        expect($log[0]['query'])->toEndWith(str_replace('{tenant}', (string) $this->a->getKey(), $sql));
     })->with([
-        'mysql' => [MySqlGrammar::class, "`title` = case when `posts`.`tenant_id` = 1 then values(`title`) else `posts`.`title` end, `updated_at` = case when `posts`.`tenant_id` = 1 then 'now' else `posts`.`updated_at` end"],
-        'pgsql' => [PostgresGrammar::class, '"title" = case when "posts"."tenant_id" = 1 then "excluded"."title" else "posts"."title" end, "updated_at" = case when "posts"."tenant_id" = 1 then \'now\' else "posts"."updated_at" end'],
-        'sqlsrv' => [SqlServerGrammar::class, "when matched then update set [title] = case when [posts].[tenant_id] = 1 then [laravel_source].[title] else [posts].[title] end, [updated_at] = case when [posts].[tenant_id] = 1 then 'now' else [posts].[updated_at] end when not matched then insert ([id], [tenant_id], [title]) values ([id], [tenant_id], [title]);"],
+        'mysql' => [MySqlGrammar::class, "`title` = case when `posts`.`tenant_id` = {tenant} then values(`title`) else `posts`.`title` end, `updated_at` = case when `posts`.`tenant_id` = {tenant} then 'now' else `posts`.`updated_at` end"],
+        'pgsql' => [PostgresGrammar::class, '"title" = case when "posts"."tenant_id" = {tenant} then "excluded"."title" else "posts"."title" end, "updated_at" = case when "posts"."tenant_id" = {tenant} then \'now\' else "posts"."updated_at" end'],
+        'sqlsrv' => [SqlServerGrammar::class, "when matched then update set [title] = case when [posts].[tenant_id] = {tenant} then [laravel_source].[title] else [posts].[title] end, [updated_at] = case when [posts].[tenant_id] = {tenant} then 'now' else [posts].[updated_at] end when not matched then insert ([id], [tenant_id], [title]) values ([id], [tenant_id], [title]);"],
     ]);
 
     it('refuses an upsert with a grammar it cannot limit to the tenant', function (): void {

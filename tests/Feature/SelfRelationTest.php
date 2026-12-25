@@ -131,4 +131,4 @@ it("doesn't pick rows to update by another tenant's related rows", function (): 
 
     expect(Category::query()->whereHas('children')->update(['amount' => 99]))->toBe(0)
         ->and(DB::table('categories')->where('amount', 99)->count())->toBe(0);
-});
+})->skip(fn (): bool => DB::getDriverName() === 'mysql', 'MySQL cannot update a table it also reads in a subquery.');

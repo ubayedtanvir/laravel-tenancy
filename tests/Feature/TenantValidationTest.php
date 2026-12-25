@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use UbayedTanvir\LaravelTenancy\Exceptions\TenancyException;
@@ -90,9 +92,9 @@ describe('uniqueInTenant', function (): void {
     });
 
     it('binds the ignored id as a value, not a reference to another field', function (): void {
-        $rules = ['title' => [Rule::uniqueInTenant(Post::class)->ignore('[other]')]];
+        $rules = ['title' => [Rule::uniqueInTenant(Post::class)->ignore('[other]', 'title')]];
 
-        expect(passes(['title' => 'a-row', 'other' => $this->aPost->id], $rules))->toBeFalse();
+        expect(passes(['title' => 'a-row', 'other' => 'a-row'], $rules))->toBeFalse();
     });
 
     it('is the class the macro returns', function (): void {
@@ -139,6 +141,11 @@ describe('the tenant constraint', function (): void {
 
     it('binds a tenant key the rule-string syntax would read as an operator', function (string $key): void {
         Tenancy::end();
+
+        Schema::table('posts', function (Blueprint $blueprint): void {
+            $blueprint->dropForeign(['tenant_id']);
+            $blueprint->string('tenant_id')->change();
+        });
 
         DB::table('posts')->insert(['tenant_id' => $key, 'title' => 'own-row']);
 

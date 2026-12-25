@@ -24,10 +24,10 @@ use UbayedTanvir\LaravelTenancy\Tests\Fixtures\Models\User;
 beforeEach(function (): void {
     config(['tenancy.tenant.route_key' => 'id']);
 
-    $this->a = Tenant::query()->create(['slug' => '2']);
+    $this->a = Tenant::query()->create(['slug' => 'a']);
     $this->b = Tenant::query()->create(['slug' => 'b']);
 
-    expect($this->b->getKey())->toBe(2);
+    $this->a->update(['slug' => (string) $this->b->getKey()]);
 });
 
 it('builds tenant URLs from the configured route key', function (): void {
@@ -35,10 +35,10 @@ it('builds tenant URLs from the configured route key', function (): void {
         ->get('/{tenant}/link', fn (): string => route('tenant.link', absolute: false))
         ->name('tenant.link');
 
-    $this->get('/1/link')->assertOk()->assertSee('/1/link');
+    $this->get("/{$this->a->getKey()}/link")->assertOk()->assertSee("/{$this->a->getKey()}/link");
 
     expect(Tenancy::routeKeyName())->toBe('id')
-        ->and(Tenancy::routeKeyFor($this->a))->toBe('1');
+        ->and(Tenancy::routeKeyFor($this->a))->toBe((string) $this->a->getKey());
 });
 
 it('keeps the URL default on the configured route key across tenant switches', function (): void {
@@ -46,7 +46,7 @@ it('keeps the URL default on the configured route key across tenant switches', f
         ->get('/{tenant}/link', fn (): string => Tenancy::runFor($this->b, fn (): string => route('tenant.link', absolute: false)))
         ->name('tenant.link');
 
-    $this->get('/1/link')->assertOk()->assertSee('/2/link');
+    $this->get("/{$this->a->getKey()}/link")->assertOk()->assertSee("/{$this->b->getKey()}/link");
 });
 
 it('redirects to the landing tenant by the configured route key', function (): void {
@@ -59,7 +59,7 @@ it('redirects to the landing tenant by the configured route key', function (): v
     Route::get('/{tenant}/dash', fn (): string => 'ok')->name('tenant.dash');
     Route::middleware([RedirectToCurrentTenant::class])->get('/home', fn (): string => 'home');
 
-    $this->actingAs($user)->get('/home')->assertRedirect('/1/dash');
+    $this->actingAs($user)->get('/home')->assertRedirect("/{$this->a->getKey()}/dash");
 });
 
 it('redirects to the switch confirmation by the configured route key', function (): void {
@@ -73,7 +73,7 @@ it('redirects to the switch confirmation by the configured route key', function 
     Route::middleware(['web', IdentifyTenant::class, RequireTenant::class, RequireExplicitSwitch::class])
         ->get('/{tenant}/x', fn (): string => 'x');
 
-    $this->actingAs($user)->get('/1/x')->assertRedirect('/1/confirm');
+    $this->actingAs($user)->get("/{$this->a->getKey()}/x")->assertRedirect("/{$this->a->getKey()}/confirm");
 });
 
 it('forgets the cached lookup under the configured route key', function (): void {
@@ -89,7 +89,7 @@ it('forgets the cached lookup under the configured route key', function (): void
 
     $repository = resolve(EloquentTenantRepository::class);
 
-    expect($repository->findByRouteKey('1')?->getKey())->toBe(1);
+    expect($repository->findByRouteKey((string) $this->a->getKey())?->getKey())->toBe($this->a->getKey());
 
     $repository->forget($this->a);
 
@@ -115,7 +115,7 @@ it('falls back to the model route key when none is configured', function (): voi
     config(['tenancy.tenant.route_key' => null]);
 
     expect(Tenancy::routeKeyName())->toBe('slug')
-        ->and(Tenancy::routeKeyFor($this->a))->toBe('2');
+        ->and(Tenancy::routeKeyFor($this->a))->toBe((string) $this->b->getKey());
 });
 
 it('refuses to build a URL for a tenant loaded without its route key', function (): void {
@@ -124,5 +124,5 @@ it('refuses to build a URL for a tenant loaded without its route key', function 
     $partial = Tenant::query()->select('id')->findOrFail($this->a->getKey());
 
     expect(fn (): string => Tenancy::routeKeyFor($partial))
-        ->toThrow(TenancyException::class, 'Tenant [1] has no route key. Load the [slug] column.');
+        ->toThrow(TenancyException::class, "Tenant [{$this->a->getKey()}] has no route key. Load the [slug] column.");
 });
