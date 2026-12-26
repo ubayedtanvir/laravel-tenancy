@@ -368,7 +368,10 @@ final class TenancyManager
         return $this->tenantModel()->getForeignKey();
     }
 
-    private function tenantModel(): Model
+    /**
+     * @internal
+     */
+    public function tenantModel(): Model
     {
         $class = config('tenancy.tenant.model');
 
