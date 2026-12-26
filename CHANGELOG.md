@@ -5,6 +5,16 @@ All notable changes to `laravel-tenancy` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- **Breaking:** with `--all`, `tenancy:run` and commands using `InteractsWithTenants` now stop at the first tenant that fails and exit with its code, as they did with `--tenant`. They used to run every tenant and always exit with 0. **To upgrade:** add `--continue-on-error` to a scheduled `--all` command that must reach every tenant.
+- **Breaking:** these commands now print an error and exit with code 2 when given neither `--tenant` nor `--all`. They used to do nothing and exit with 0.
+
+### Fixed
+- `tenancy:run` can pass arguments and options to the command, as in `tenancy:run "reports:send --force" --all`. It used to fail with a "command not defined" error.
+- `--continue-on-error` now covers exceptions, and works with `--all`. The exception is reported and the next tenant runs. The command still exits with a failure code.
+
 ## [0.8.7] - 2026-12-26
 
 ### Changed

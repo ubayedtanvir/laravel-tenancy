@@ -303,8 +303,10 @@ Run any artisan command in tenant context:
 
 ```bash
 php artisan tenancy:run "invoices:send-reminders" --tenant=acme
-php artisan tenancy:run "invoices:send-reminders" --all
+php artisan tenancy:run "invoices:send-reminders --overdue" --all
 ```
+
+Quote the command together with its own arguments and options.
 
 The tenant is bound while the command runs, so its queries, `Cache::tenant()` calls and dispatched jobs are scoped to that tenant. Framework commands that act on a whole store aren't: `tenancy:run "cache:clear" --tenant=acme` still clears the entire cache, for every tenant.
 
@@ -326,7 +328,7 @@ final class RebuildReports extends Command
 }
 ```
 
-The trait adds `--tenant`, `--all`, and `--continue-on-error` options automatically.
+The trait adds `--tenant`, `--all`, and `--continue-on-error` options automatically. As with `tenancy:run`, the first tenant that fails or throws stops the run and sets the exit code. For a scheduled `--all` command that must reach every tenant, add `--continue-on-error`: it reports exceptions, carries on, and still exits with a failure code. With neither `--tenant` nor `--all`, the command exits with code 2.
 
 ## Team Switcher / Landing
 
