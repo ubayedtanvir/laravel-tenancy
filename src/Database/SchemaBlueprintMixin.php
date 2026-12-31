@@ -25,7 +25,7 @@ final class SchemaBlueprintMixin
         return function (?string $column = null): ColumnDefinition {
             /** @var Blueprint $this */
             $column ??= TenantColumn::foreignKey();
-            $columnDefinition = TenantColumn::add($this, $column);
+            $columnDefinition = TenantColumn::add($this, $column)->index();
 
             $this->foreign($column)
                 ->references(TenantColumn::parentKey())
@@ -57,6 +57,15 @@ final class SchemaBlueprintMixin
             $column ??= TenantColumn::foreignKey();
 
             $this->dropForeign([$column]);
+
+            // SQLite can't drop an indexed column. A table made before
+            // tenant() added the index doesn't have it.
+            $index = $this->createIndexName('index', [$column]);
+
+            if ($this->connection->getSchemaBuilder()->hasIndex($this->getTable(), $index)) {
+                $this->dropIndex($index);
+            }
+
             $this->dropColumn($column);
         };
     }
