@@ -80,6 +80,8 @@ Schema::create('invoices', function (Blueprint $table) {
 });
 ```
 
+It already indexes the column, so don't add `$table->index('team_id')`: the duplicate index makes the migration fail.
+
 Custom column name: `$table->tenant('account_id')`.
 
 Column only (no FK/index): `$table->tenantKey()`.

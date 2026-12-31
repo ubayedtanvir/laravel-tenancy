@@ -146,7 +146,7 @@ Schema::create('invoices', function (Blueprint $table) {
 });
 ```
 
-`$table->tenant()` looks at your tenant model and picks the right column type.
+`$table->tenant()` looks at your tenant model and picks the right column type. It indexes the column, so don't add a separate `$table->index('team_id')`. Add composite indexes, such as `['team_id', 'created_at']`, where your queries need them. `$table->dropTenant()` removes the column with its foreign key and index.
 
 ### 4. Middleware
 

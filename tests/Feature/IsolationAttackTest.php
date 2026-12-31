@@ -159,7 +159,7 @@ describe('tenant column tampering', function (): void {
         Tenancy::runFor($this->a, fn () => $user->roles()->attach($role, ['level' => 'a0']));
         Tenancy::runFor($this->a, fn () => $user->roles()->updateExistingPivot($role, ['tenant_id' => $this->b->getKey(), 'level' => 'x']));
 
-        expect(DB::table('role_user')->pluck('tenant_id', 'level')->all())->toBe(['x' => 1]);
+        expect(DB::table('role_user')->pluck('tenant_id', 'level')->all())->toBe(['x' => $this->a->getKey()]);
     });
 });
 

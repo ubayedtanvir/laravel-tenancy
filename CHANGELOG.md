@@ -5,6 +5,14 @@ All notable changes to `laravel-tenancy` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- **Breaking:** `$table->tenant()` now adds an index on the tenant column, as its documentation says. Only MySQL had one, because it indexes every foreign key; on PostgreSQL and SQLite, scoped queries could read the whole table. **To upgrade:** if a migration also has a separate `$table->index('team_id')` for that column, remove it and its `dropIndex()`, or running your migrations from scratch fails with a duplicate index. A chained `$table->tenant()->index()` and composite indexes can stay. Tables you already have don't change: on PostgreSQL and SQLite, run `php artisan tenancy:audit` and add the index it suggests, `$table->index(['team_id', 'created_at'])`, in a new migration. A plain `index('team_id')` there would be a duplicate on a new database.
+
+### Fixed
+- `$table->dropTenant()` now drops the index too, so it works on SQLite when the column is indexed.
+
 ## [0.9.0] - 2026-12-26
 
 ### Changed

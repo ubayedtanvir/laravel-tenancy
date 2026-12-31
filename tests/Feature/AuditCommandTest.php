@@ -83,6 +83,11 @@ it('flags a scoped table missing its tenant index', function (): void {
     $this->artisan('tenancy:audit', ['--fail-on' => 'warn'])->assertFailed();
 });
 
+it('finds the index that tenant() adds', function (): void {
+    $this->artisan('tenancy:audit', ['--json' => true])
+        ->doesntExpectOutputToContain('has no index leading with');
+});
+
 it('fails when strict mode is disabled and --fail-on=warn', function (): void {
     config(['tenancy.strict' => false]);
 
@@ -209,14 +214,13 @@ describe('a connection with a table prefix', function (): void {
     });
 
     it('warns about a foreign key to a scoped table without the tenant column', function (): void {
-        Schema::create('tenants', fn (Blueprint $blueprint) => $blueprint->id());
         Schema::create('posts', function (Blueprint $blueprint): void {
             $blueprint->id();
-            $blueprint->tenant();
+            $blueprint->tenantKey();
         });
         Schema::create('comments', function (Blueprint $blueprint): void {
             $blueprint->id();
-            $blueprint->tenant();
+            $blueprint->tenantKey();
             $blueprint->foreignId('post_id')->constrained();
         });
 
