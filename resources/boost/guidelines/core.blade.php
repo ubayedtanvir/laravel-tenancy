@@ -49,12 +49,14 @@ $table->tenantForeign('post_id'); // (team_id, post_id) -> posts (team_id, id)
 
 | Alias | Middleware |
 |---|---|
-| `tenant` | `IdentifyTenant` |
+| `tenant.identify` | `IdentifyTenant` (doesn't check membership) |
 | `tenant.required` | `RequireTenant` |
 | `tenant.member` | `EnsureTenantMember` |
 | `tenant.record` | `RecordsCurrentTenant` |
 | `tenant.landing` | `RedirectToCurrentTenant` |
 | `tenant.strict-switch` | `RequireExplicitSwitch` |
+
+`tenant` is not an alias. Define it as a middleware group of `tenant.identify`, `tenant.required` and `tenant.member`; without the group, a route that uses `tenant` throws.
 
 ### Common Patterns
 
