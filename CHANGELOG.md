@@ -5,6 +5,12 @@ All notable changes to `laravel-tenancy` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- The README's comparison is checked against Tenancy for Laravel 3.10.1 and Spatie Multitenancy 4.4.0. It now covers PostgreSQL row-level security in Tenancy for Laravel v4, and the session middleware of both packages.
+- The README and Boost files explain how to keep global data apart, how `hasManyThrough()` is scoped, and how `cache:clear` affects apps that reuse tenant keys.
+
 ## [0.11.0] - 2027-01-01
 
 ### Changed

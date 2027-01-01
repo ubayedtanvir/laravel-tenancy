@@ -42,13 +42,14 @@ $table->tenant();   // uuid, ulid, or bigint — figured out from your model
 
 ## How It Compares
 
-Every shared-schema tenancy package adds a global scope. The difference is what happens at the edges: the queries a global scope doesn't see, and the mistakes it doesn't catch. This package is built around those edges.
+Most shared-schema tenancy packages add a global scope. The difference is what happens at the edges: the queries a global scope doesn't see, and the mistakes it doesn't catch. This package is built around those edges.
 
-| | This package | [Tenancy for Laravel](https://tenancyforlaravel.com) | [Spatie Multitenancy](https://spatie.be/docs/laravel-multitenancy) |
+| | This package | [Tenancy for Laravel](https://tenancyforlaravel.com) v3 | [Spatie Multitenancy](https://spatie.be/docs/laravel-multitenancy) v4 |
 |---|:-:|:-:|:-:|
 | **Isolation model** | | | |
-| Shared schema, row-level scoping | ✓ | ✓ | ✗ |
+| Shared schema, row-level scoping | ✓ | ✓ | ✗ (scope rows yourself) |
 | Database per tenant | ✗ | ✓ | ✓ |
+| PostgreSQL row-level security | ✗ | ✗ ([v4](#tenancy-for-laravel-v4)) | ✗ |
 | **Isolation guarantees** | | | |
 | Throws when a scoped query runs with no tenant | ✓ (default) | ✗ (query runs unscoped) | — |
 | Rejects writes into another tenant | ✓ | ✗ | — |
@@ -57,29 +58,32 @@ Every shared-schema tenancy package adds a global scope. The difference is what 
 | `forceDelete`, `updateOrInsert`, `withoutGlobalScopes()` writes stay in the tenant | ✓ | ✗ | — |
 | Builder `insert()` and `upsert()` stay in the tenant | ✓ | ✗ | — |
 | `truncate()` refused while a tenant is active | ✓ | ✗ | — |
-| Tenant-scoped pivot tables (`belongsToMany`, `morphToMany`) | ✓ | ✗ | — |
+| Tenant-scoped pivot relations | ✓ (`belongsToManyInTenant()`) | ✗ | — |
 | Cross-tenant queries are explicit | ✓ | ✓ (`withoutTenancy()`) | — |
-| Crossing tenants fires an event you can audit | ✓ (`Tenancy::crossTenant()`) | ✗ | — |
+| Crossing tenants fires an event you can audit | ✓ | ✗ | — |
 | **Tooling** | | | |
 | Schema auditor (`tenancy:audit`) | ✓ | ✗ | ✗ |
 | Test helper that asserts isolation | ✓ | ✗ | ✗ |
-| Laravel Boost guidelines and agent skills | ✓ | ✗ | ✓ |
+| Laravel Boost support | ✓ (guidelines and skill) | ✗ | ✓ (skill) |
 | **The usual features** | | | |
 | Tenant-aware queued jobs | ✓ | ✓ | ✓ |
-| Tenant-scoped cache | ✓ | ✓ (tagged stores) | ✓ (key prefix) |
+| Tenant-scoped cache | ✓ (`Cache::tenant()`) | ✓ (stores with tags) | ✓ (key prefix) |
 | Run artisan commands per tenant | ✓ (`tenancy:run`) | ✓ (`tenants:run`) | ✓ (`tenants:artisan`) |
 | Identify tenant by path or header | ✓ | ✓ | Custom finder |
 | Identify tenant by domain or subdomain | Custom resolver | ✓ | ✓ (domain) |
+| Stops a session from moving to another tenant | Until confirmed (`tenant.strict-switch`) | ✓ (`ScopeSessions`) | ✓ (`EnsureValidTenantSession`) |
 | Tenant-aware filesystem | ✗ | ✓ | ✗ |
-| Tenant-aware sessions | ✗ | ✓ (v4, `database` driver) | ✗ |
 
-✓ built in. ✗ not provided. — not applicable.
+✓ built in. ✗ not provided. — not applicable, because the package doesn't scope rows.
 
-Checked against each project's source code and documentation in November 2026: Tenancy for Laravel 3.x and its v4 docs, and Spatie Multitenancy v4. Corrections are welcome.
+Checked in January 2027 against the source code and documentation of Tenancy for Laravel 3.10.1 and Spatie Multitenancy 4.4.0. Corrections are welcome.
 
-**Choose this package** when all tenants share one database and you want isolation enforced for you: a missing tenant, a raw `OR`, a `forceDelete()` or a pivot table can't quietly leak another tenant's rows.
+<a id="tenancy-for-laravel-v4"></a>
+**Tenancy for Laravel v4** is in early access and has no tagged release yet. Its model trait scopes queries the way v3 does, but it can also use [PostgreSQL row-level security](https://v4.tenancyforlaravel.com/postgres-rls/). The database then filters the tables it covers for every query a tenant runs, including raw SQL and joins, which this package doesn't scope. Its documentation calls the feature experimental, and says it isn't a security boundary against code running in the tenant context. It needs PostgreSQL. This package works on SQLite, MySQL and PostgreSQL.
 
-**Choose another package** when you need a database per tenant, built-in domain identification, or tenant-aware filesystems and sessions.
+**Choose this package** when all tenants share one database and you want isolation enforced for you: a missing tenant, a raw `OR` or a `forceDelete()` on a scoped model can't quietly reach another tenant's rows.
+
+**Choose another package** when you need a database per tenant, built-in domain identification, a tenant-aware filesystem, or row-level security in the database.
 
 ---
 
@@ -242,7 +246,17 @@ Event::listen(function (CrossTenantAccessGranted $event) {
 });
 ```
 
-Either way, `grep -rn 'crossTenant\|acrossTenants\|forTenant' app/` gives you a full list of every place isolation is relaxed.
+To review where your app uses them, search for the names:
+
+```bash
+grep -rnE 'crossTenant|acrossTenants|forTenant' app
+```
+
+That finds the package's own opt-outs, and only those. Laravel has ways around a model's scopes too, and they dispatch no event, so review these as well:
+
+```bash
+grep -rnE 'withoutGlobalScope|getQuery|toBase|DB::' app
+```
 
 ### How the tenant constraint is applied
 
@@ -331,6 +345,8 @@ Schema::create('comments', function (Blueprint $table) {
 `tenantForeign()` guesses the table from the column, as `constrained()` does, and returns the foreign key definition. Pass the table, referenced column and tenant column when they differ: `$table->tenantForeign('owner_code', 'owners', 'code')`. Drop it with `$table->dropTenantForeign('post_id')`.
 
 Joins, subqueries and raw selects aren't scoped beyond the model you query. Constrain a joined table yourself, or reach the related rows through a relation, which runs its own scoped query.
+
+`hasManyThrough()` and `hasOneThrough()` join the table in the middle, and Laravel doesn't apply that model's scopes to it. The relation is scoped only if the final model uses `BelongsToTenant`, so add the trait (and the tenant column) there.
 
 ---
 
@@ -474,6 +490,22 @@ Cache::get('feature-flags');   // still global
 
 A tenant created under the key of a deleted tenant, such as a reused string key or an id handed out again, starts with an empty `Cache::tenant()`. The package only sees deletions made through the model, so delete tenants with `$team->delete()` rather than a query. Your own tables keyed by tenant (`$table->tenantKey()`) aren't cleared: remove their rows when you delete a tenant.
 
+What tells the two tenants apart is a marker in `tenancy.cache.store`. If your app reuses tenant keys, don't let `cache:clear` delete it: jobs the old tenant left in the queue could then run as the new one. Give the package a store of its own, with its own table or its own Redis database. A second store on the same table or Redis database is cleared along with the first:
+
+```php
+// config/cache.php, in 'stores'
+'tenancy' => [
+    'driver' => 'database',
+    'table' => 'tenancy_cache',   // same columns as Laravel's cache table
+],
+```
+
+```dotenv
+TENANCY_CACHE_STORE=tenancy
+```
+
+`Cache::tenant()` uses that store too, so clear it with `php artisan tenancy:flush` instead.
+
 ---
 
 ## Schema Auditor
@@ -483,27 +515,27 @@ php artisan tenancy:audit
 ```
 
 ```
-  Tenant .................................. App\Models\Team (uuid)
-  Foreign key ............................. team_id
-  Strict mode ............................. enabled
+  Tenant .............................................. App\Models\Team (uuid)
+  Foreign key ........................................................ team_id
+  Strict mode ........................................................ enabled
+  Scoped models ............................................................ 3
 
-  ✓  14 scoped models, all using BelongsToTenant
-  ✓  14 tenant columns match the tenant key type
-  ✓  all unique indexes are composite with team_id
-  ✗  2 problems found
+  ERROR ......................................................................
+  Table [audit_logs] has a [team_id] column but no model uses BelongsToTenant. Every query against it returns all tenants' rows.
+  → Add `use UbayedTanvir\LaravelTenancy\Concerns\BelongsToTenant;` to its model, or add [audit_logs] to tenancy.audit.ignore_tables if it is a pivot.
 
-  ERROR  invoices.invoices_number_unique is unique on (number) without
-         team_id. Tenant B cannot create a number tenant A already used.
-         → $table->unique(['team_id', 'number']);
+  ERROR ......................................................................
+  Unique index on [invoices] (number) is not composite with [team_id]; those values are globally unique instead of per-tenant — a leak and a bug.
+  → Make it unique on ['team_id', number].
 
-  ERROR  audit_logs has a team_id column but App\Models\AuditLog does
-         not use BelongsToTenant. Queries return all tenants' rows.
-         → use UbayedTanvir\LaravelTenancy\Concerns\BelongsToTenant;
+  WARN .......................................................................
+  Foreign key on [invoices] (customer_id) references scoped table [customers] without the tenant column, so a row can point at another tenant's row.
+  → Use `$table->tenantForeign('customer_id', 'customers', 'id');`, and add `$table->unique(['team_id', 'id']);` to [customers].
 ```
 
-Checks for missing traits, non-composite unique indexes, column type mismatches, missing foreign keys, foreign keys between scoped tables that leave out the tenant column, and strict mode. You can run it in CI:
+Checks for missing traits, non-composite unique indexes, column type mismatches, missing foreign keys, missing tenant indexes, foreign keys between scoped tables that leave out the tenant column, and strict mode. It fails on errors. Add `--fail-on=warn` to fail on warnings too, or `--json` for machine-readable output. You can run it in CI:
 
-```yaml
+```bash
 php artisan tenancy:audit --fail-on=warn
 ```
 
@@ -519,7 +551,7 @@ A pivot table without a model of its own, such as the one between users and tena
 
 ## Testing
 
-The package ships a `InteractsWithTenancy` trait with an `assertTenantIsolated` helper that checks read isolation, write rejection, ownership immutability, and the missing-context exception:
+The package ships an `InteractsWithTenancy` trait with an `assertTenantIsolated` helper that checks read isolation, write rejection, ownership immutability, and the missing-context exception:
 
 ```php
 use UbayedTanvir\LaravelTenancy\Testing\InteractsWithTenancy;
@@ -669,6 +701,12 @@ Cache::tenant()->remember($key, $ttl, $callback)
 
 These aren't enforced by the package, but each one comes up in real applications.
 
+### Keep global data in its own table
+
+Every row in a tenant-scoped table belongs to exactly one tenant. A `BelongsToTenant` model can't create a row without a tenant, and never returns one. Put data that all tenants share, such as default templates or app branding, in its own table, with a model that doesn't use the trait.
+
+Don't add a second model without the trait on the same table. It would read and delete every tenant's rows, from inside any tenant.
+
 ### Name nested route parameters carefully
 
 The tenant route parameter (`tenancy.route_parameter`, `tenant` by default) is reserved. `IdentifyTenant` always replaces it with the resolved tenant. If a route needs a second instance of your tenant model, give that parameter its own name.
@@ -750,6 +788,8 @@ A few things to handle in your app:
   The same goes for calls to `switchTo()` in your own code, such as a team switcher.
 
 - **Start and stop impersonation outside tenant routes.** After starting, redirect to your `tenant.landing` route so the user's own landing tenant is picked. After stopping, redirect to a staff page. Returning to the tenant URL you were on gives the staff member a 404 unless they're a member.
+
+- **A confirmed tenant stays confirmed.** With `tenant.strict-switch`, the confirmation belongs to the session, so it carries over if your impersonation keeps the session. Membership is still checked for the impersonated user.
 
 - **Record who really acted.** While impersonating, `$request->user()` is the impersonated user, and queued jobs carry the tenant but not the impersonator. If an audit trail or a job needs to know who acted, pass the impersonator's id along explicitly.
 

@@ -2,13 +2,17 @@
 
 What to change in your app for each version with breaking changes. Coming from an older version, start at the lowest one that applies and work up.
 
-Before 1.0, a breaking change raises the minor version, and Composer doesn't cross it on its own. Ask for the new version:
+Composer doesn't cross a version with breaking changes on its own. Before 1.0, that was every new minor version. Ask for the new version:
 
 ```bash
-composer require ubayedtanvir/laravel-tenancy:^0.11
+composer require ubayedtanvir/laravel-tenancy:^1.0
 ```
 
 If you use Laravel Boost, run `php artisan boost:update` afterwards, so its guidelines match the version you have.
+
+## Upgrading to 1.0 from 0.11
+
+Nothing to change in your app. Update the constraint as shown above.
 
 ## Upgrading to 0.11 from 0.10
 
