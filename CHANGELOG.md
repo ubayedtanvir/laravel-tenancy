@@ -5,7 +5,7 @@ All notable changes to `laravel-tenancy` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.11.0] - 2027-01-01
 
 ### Changed
 - **Breaking:** the `tenant` middleware alias is now `tenant.identify`. It only identified the tenant, so a route with `['auth', 'tenant']` and no `tenant` middleware group let any signed-in user open any tenant. The old name now throws and says what to use. **To upgrade:** nothing to do if you define a `tenant` middleware group, as the README shows. Otherwise use `['tenant.identify', 'tenant.required', 'tenant.member']`. See [UPGRADE](UPGRADE.md).
