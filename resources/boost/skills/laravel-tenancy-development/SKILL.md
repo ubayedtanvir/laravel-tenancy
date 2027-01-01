@@ -137,7 +137,10 @@ Route::middleware(['web', 'auth', 'tenant'])
     ->group(base_path('routes/tenant.php'));
 ```
 
-Available aliases: `tenant`, `tenant.required`, `tenant.member`, `tenant.record`, `tenant.landing`, `tenant.strict-switch`.
+Available aliases: `tenant.identify`, `tenant.required`, `tenant.member`, `tenant.record`, `tenant.landing`, `tenant.strict-switch`.
+
+- `tenant.identify` alone doesn't check membership. Add `tenant.required` and `tenant.member` unless the page is public.
+- `tenant` is the group defined above, not an alias. Without the group, a route that uses it throws "The [tenant] middleware alias was renamed to [tenant.identify]". Fix it by defining the group, or by listing the three aliases.
 
 ## Tenant Resolution
 

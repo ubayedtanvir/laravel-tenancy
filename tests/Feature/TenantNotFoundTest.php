@@ -31,7 +31,7 @@ beforeEach(function (): void {
     $this->user->tenants()->attach($this->a);
 
     // 'web' substitutes bindings first, as it does in an application.
-    Route::middleware(['web', 'tenant', 'tenant.required', 'tenant.member'])
+    Route::middleware(['web', 'tenant.identify', 'tenant.required', 'tenant.member'])
         ->get('/{tenant}/posts/{post}', fn (Tenant $tenant, Post $post): string => $post->title);
 });
 

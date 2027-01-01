@@ -161,7 +161,7 @@ Schema::create('invoices', function (Blueprint $table) {
 })
 ```
 
-Or with the aliases the package registers: `['tenant', 'tenant.required', 'tenant.member']`.
+The package also registers them as aliases, if you'd rather list them on a route: `['tenant.identify', 'tenant.required', 'tenant.member']`. `tenant.identify` alone doesn't check membership, so leave out `tenant.member` only on pages anyone may see. There is no `tenant` alias: without the group above, a route that uses `tenant` throws.
 
 The package adds these three to Laravel's middleware priority, ahead of `SubstituteBindings`, so the tenant is resolved and non-members are refused before route-model binding runs, even though the `web` group comes first. If you replace the priority list with `$middleware->priority([...])`, keep them before `SubstituteBindings`.
 
@@ -576,7 +576,7 @@ When tenants are hard security or legal boundaries, the `tenant.strict-switch` m
 Confirm the switch with `Tenancy::confirmSwitch()` in the action the user submits:
 
 ```php
-Route::middleware(['auth', 'tenant', 'tenant.member'])->group(function () {
+Route::middleware(['auth', 'tenant'])->group(function () {
     Route::get('/{tenant}/switch', fn () => view('tenants.switch'))
         ->name('tenant.switch.confirm');
 
@@ -587,7 +587,7 @@ Route::middleware(['auth', 'tenant', 'tenant.member'])->group(function () {
     });
 });
 
-Route::middleware(['auth', 'tenant', 'tenant.member', 'tenant.record', 'tenant.strict-switch'])->group(function () {
+Route::middleware(['auth', 'tenant', 'tenant.record', 'tenant.strict-switch'])->group(function () {
     // ...
 });
 ```
@@ -656,7 +656,7 @@ Cache::tenant()->remember($key, $ttl, $callback)
 
 | Alias | Class | Purpose |
 |---|---|---|
-| `tenant` | `IdentifyTenant` | Resolves and binds the tenant from the request |
+| `tenant.identify` | `IdentifyTenant` | Resolves and binds the tenant from the request. Doesn't check membership |
 | `tenant.required` | `RequireTenant` | Returns 404 when no tenant is bound |
 | `tenant.member` | `EnsureTenantMember` | Returns 404 if the user isn't a member |
 | `tenant.record` | `RecordsCurrentTenant` | Saves the tenant as the user's landing preference |
@@ -757,7 +757,7 @@ A few things to handle in your app:
 
 ## Changelog
 
-Please see [CHANGELOG](CHANGELOG.md) for recent changes.
+Please see [CHANGELOG](CHANGELOG.md) for recent changes, and [UPGRADE](UPGRADE.md) for what to change in your app between versions.
 
 ## Contributing
 

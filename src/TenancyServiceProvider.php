@@ -34,6 +34,7 @@ use UbayedTanvir\LaravelTenancy\Http\Middleware\EnsureTenantMember;
 use UbayedTanvir\LaravelTenancy\Http\Middleware\IdentifyTenant;
 use UbayedTanvir\LaravelTenancy\Http\Middleware\RecordsCurrentTenant;
 use UbayedTanvir\LaravelTenancy\Http\Middleware\RedirectToCurrentTenant;
+use UbayedTanvir\LaravelTenancy\Http\Middleware\RenamedTenantAlias;
 use UbayedTanvir\LaravelTenancy\Http\Middleware\RequireExplicitSwitch;
 use UbayedTanvir\LaravelTenancy\Http\Middleware\RequireTenant;
 use UbayedTanvir\LaravelTenancy\Support\TenancySettings;
@@ -99,12 +100,18 @@ final class TenancyServiceProvider extends ServiceProvider
     {
         $router = $this->app->make(Router::class);
 
-        $router->aliasMiddleware('tenant', IdentifyTenant::class);
+        $router->aliasMiddleware('tenant.identify', IdentifyTenant::class);
         $router->aliasMiddleware('tenant.required', RequireTenant::class);
         $router->aliasMiddleware('tenant.member', EnsureTenantMember::class);
         $router->aliasMiddleware('tenant.record', RecordsCurrentTenant::class);
         $router->aliasMiddleware('tenant.landing', RedirectToCurrentTenant::class);
         $router->aliasMiddleware('tenant.strict-switch', RequireExplicitSwitch::class);
+
+        // The old name of tenant.identify. It must stay a class: a closure
+        // would win over an application's own [tenant] middleware group.
+        if (! isset($router->getMiddleware()['tenant'])) {
+            $router->aliasMiddleware('tenant', RenamedTenantAlias::class);
+        }
 
         // Resolve the tenant and refuse non-members before route-model
         // binding runs, so an unknown tenant, a tenant the user can't see
@@ -114,7 +121,7 @@ final class TenancyServiceProvider extends ServiceProvider
                 return;
             }
 
-            foreach ([IdentifyTenant::class, RequireTenant::class, EnsureTenantMember::class] as $middleware) {
+            foreach ([RenamedTenantAlias::class, IdentifyTenant::class, RequireTenant::class, EnsureTenantMember::class] as $middleware) {
                 $httpKernel->addToMiddlewarePriorityBefore(SubstituteBindings::class, $middleware);
             }
         });
