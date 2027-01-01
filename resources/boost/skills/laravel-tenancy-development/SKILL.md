@@ -298,7 +298,7 @@ Cache::tenant()->remember('kpis', 300, fn () => $this->computeKpis());
 Cache::get('feature-flags');   // still global
 ```
 
-A tenant created under a deleted tenant's key starts with an empty `Cache::tenant()`. The package sees only deletions made through the model, so delete tenants with `$team->delete()`, not a query, and remove the tenant's rows from `$table->tenantKey()` tables yourself.
+A tenant created under a deleted tenant's key starts with an empty `Cache::tenant()`. The package sees only deletions made through the model, so delete tenants with `$team->delete()`, not a query, and remove the tenant's rows from `$table->tenantKey()` tables yourself. If the app reuses tenant keys, set `tenancy.cache.store` to a store with its own table or Redis database, so `cache:clear` can't delete the marker that tells the two tenants apart.
 
 Tenant lookups by route key are cached and checked against the database on every hit, so they never serve a deleted or renamed tenant. `migrate:fresh` and `migrate:refresh` reset tenant lookups and `Cache::tenant()`; after restoring or importing the tenants table, run `php artisan tenancy:flush`. Don't add `cache:clear` calls to work around stale tenant lookups.
 
@@ -383,6 +383,14 @@ Route::post('/{tenant}/switch', function (Request $request) {
 
 ## Common Pitfalls
 
+### Global data
+
+Every row in a tenant-scoped table belongs to exactly one tenant. A `BelongsToTenant` model can't create a row without a tenant, and never returns one. Put data all tenants share in its own table, with a model that doesn't use the trait. Never add a second, unscoped model on a tenant table: it reads and deletes every tenant's rows.
+
+### Joins and through relations
+
+Joins, subqueries and raw selects aren't scoped beyond the queried model, so constrain joined tables yourself. `hasManyThrough()` and `hasOneThrough()` don't scope the middle table: the final model needs `BelongsToTenant`.
+
 ### Tenant 404s
 
 Missing tenant context and non-membership both return a plain 404, so an unknown tenant and a forbidden one look identical. Keep it that way:
@@ -450,6 +458,7 @@ final class RecordsCurrentTenantUnlessImpersonating
 }
 ```
 
+- A `tenant.strict-switch` confirmation belongs to the session, so it carries over if impersonating keeps the session.
 - Avoid `switchTo()` calls (for example a team switcher) during impersonation for the same reason.
 - Start and stop impersonation on non-tenant routes. After starting, redirect to the `tenant.landing` route; after stopping, redirect to a staff page, not the tenant URL.
 - `$request->user()` is the impersonated user and queued jobs carry only the tenant. Pass the impersonator's id explicitly to anything that audits who acted.

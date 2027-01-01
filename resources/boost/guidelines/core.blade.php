@@ -79,7 +79,8 @@ $table->tenantForeign('post_id'); // (team_id, post_id) -> posts (team_id, id)
 - **A `BelongsToTenant` pivot model alone does not scope a relation.** Laravel ignores pivot model scopes in `belongsToMany()` queries; define the relation with `belongsToManyInTenant()` / `morphToManyInTenant()` / `morphedByManyInTenant()`.
 - **Custom Eloquent builders need nothing special.** Only overriding `newBaseQueryBuilder()` on a tenant-scoped model is refused (`UnsupportedTenantQuery`).
 - **Reads on `getQuery()` and after `withoutGlobalScopes()` are unscoped**, as in Laravel. Writes on them are still checked. Conditions added after `toBase()` and base queries held across tenants are re-scoped automatically.
-- **Joins and raw selects aren't scoped** beyond the queried model. A plain foreign key lets a row point at another tenant's row; use `tenantForeign()` and constrain joined tables yourself.
+- **Joins and raw selects aren't scoped** beyond the queried model. A plain foreign key lets a row point at another tenant's row; use `tenantForeign()` and constrain joined tables yourself. `hasManyThrough()` doesn't scope the middle table, so the final model needs `BelongsToTenant`.
+- **Global data gets its own table.** Every row in a `BelongsToTenant` table has exactly one tenant; rows without one can't be created or read. Put shared data in a separate table and model without the trait. Never add a second, unscoped model on a tenant table.
 - **`truncate()` is refused** on a tenant-scoped model unless the query uses `acrossTenants()` or runs inside `Tenancy::crossTenant()`.
 
 - **Tenant middleware runs before route-model binding.** The package puts `IdentifyTenant`, `RequireTenant` and `EnsureTenantMember` ahead of `SubstituteBindings` in the middleware priority; keep them there if you redefine the priority.
