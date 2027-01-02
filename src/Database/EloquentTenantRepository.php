@@ -7,6 +7,7 @@ namespace UbayedTanvir\LaravelTenancy\Database;
 use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Contracts\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
 use UbayedTanvir\LaravelTenancy\Contracts\IsTenant;
 use UbayedTanvir\LaravelTenancy\Contracts\TenantRepository;
@@ -28,6 +29,12 @@ final class EloquentTenantRepository implements TenantRepository
     public const int MAX_ROUTE_KEY_LENGTH = 255;
 
     /**
+     * PostgreSQL's errors for a number too large for its column, and for
+     * text in a column of another type.
+     */
+    private const array INVALID_VALUE_ERRORS = ['22003', '22P02'];
+
+    /**
      * @var array<string, IsTenant|null>
      */
     private array $memo = [];
@@ -36,7 +43,7 @@ final class EloquentTenantRepository implements TenantRepository
 
     public function findByRouteKey(string $key): ?IsTenant
     {
-        if (mb_strlen($key) > self::MAX_ROUTE_KEY_LENGTH) {
+        if (mb_strlen($key) > self::MAX_ROUTE_KEY_LENGTH || ! mb_check_encoding($key, 'UTF-8')) {
             return null;
         }
 
@@ -89,7 +96,7 @@ final class EloquentTenantRepository implements TenantRepository
 
     private function lookUp(string $key): ?IsTenant
     {
-        $tenant = $this->routeKeyQuery($key)?->first();
+        $tenant = $this->firstByRouteKey($key);
 
         if (! $tenant instanceof IsTenant) {
             return null;
@@ -105,6 +112,23 @@ final class EloquentTenantRepository implements TenantRepository
     }
 
     /**
+     * A value the column can't hold belongs to no tenant. The savepoint keeps
+     * PostgreSQL's error from aborting a transaction that is already open.
+     */
+    private function firstByRouteKey(string $key): mixed
+    {
+        try {
+            return TenantColumn::model()->newQuery()->withSavepointIfNeeded(
+                fn (): mixed => $this->routeKeyQuery($key)?->first(),
+            );
+        } catch (QueryException $queryException) {
+            throw_unless(\in_array($queryException->getCode(), self::INVALID_VALUE_ERRORS, strict: true), $queryException);
+
+            return null;
+        }
+    }
+
+    /**
      * Query the tenant as route-model binding would, or null for a value the
      * column can't hold: PostgreSQL throws on `where id = 'nope'`.
      */
@@ -114,7 +138,9 @@ final class EloquentTenantRepository implements TenantRepository
         $column = $this->tenancyManager()->routeKeyName();
 
         if ($column === $model->getKeyName() && $model->getKeyType() === 'int') {
-            return ctype_digit($key) ? $model->newQuery()->whereKey((int) $key) : null;
+            // An array puts the integer in the SQL itself. PostgreSQL throws on
+            // a bound value larger than an `integer` column can hold.
+            return ctype_digit($key) ? $model->newQuery()->whereKey([(int) $key]) : null;
         }
 
         try {
