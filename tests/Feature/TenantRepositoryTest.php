@@ -3,12 +3,15 @@
 declare(strict_types=1);
 
 use Illuminate\Cache\Events\KeyWritten;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use UbayedTanvir\LaravelTenancy\Contracts\TenantRepository;
 use UbayedTanvir\LaravelTenancy\Database\EloquentTenantRepository;
+use UbayedTanvir\LaravelTenancy\Tests\Fixtures\Models\BigintTenant;
 use UbayedTanvir\LaravelTenancy\Tests\Fixtures\Models\Tenant;
 use UbayedTanvir\LaravelTenancy\Tests\Fixtures\Models\UuidTenant;
 
@@ -45,7 +48,10 @@ function lookUpRouteKey(string $key, string $column = 'slug'): array
     $tenant = resolve(TenantRepository::class)->findByRouteKey($key);
 
     $queries = collect(DB::getQueryLog())
-        ->filter(fn (array $query): bool => str_contains($query['query'], DB::getQueryGrammar()->wrap($column).' = ?'))
+        ->filter(fn (array $query): bool => Str::contains($query['query'], [
+            DB::getQueryGrammar()->wrap($column).' = ?',
+            DB::getQueryGrammar()->wrap($column).' in (',
+        ]))
         ->count();
 
     DB::disableQueryLog();
@@ -163,10 +169,53 @@ describe('route keys the column cannot hold', function (): void {
             ->and(lookUpRouteKey((string) $tenant->getKey(), 'id'))->toBe([$tenant->getKey(), 1]);
     })->with(['nope', '1.5', '1e3', '-1', ' 1', '0x1']);
 
-    it("doesn't overflow on an integer key too large for the column", function (): void {
-        config(['tenancy.tenant.route_key' => 'id']);
+    it("doesn't overflow on an integer key too large for the column", function (string $type, string $key): void {
+        Schema::create('bigint_tenants', function (Blueprint $blueprint) use ($type): void {
+            $blueprint->addColumn($type, 'id')->primary();
+            $blueprint->timestamps();
+        });
 
-        expect(lookUpRouteKey('99999999999999999999999', 'id'))->toBe([null, 1]);
+        config(['tenancy.tenant.model' => BigintTenant::class, 'tenancy.tenant.route_key' => null]);
+
+        $tenant = BigintTenant::query()->create(['id' => 7]);
+
+        expect(lookUpRouteKey($key, 'id'))->toBe([null, 1])
+            ->and(lookUpRouteKey('7', 'id'))->toBe([$tenant->getKey(), 1]);
+    })->with(['smallInteger', 'integer', 'bigInteger'])
+        ->with(['32768', '2147483648', '9223372036854775807', '99999999999999999999999']);
+
+    it('refuses a value an integer route key other than the primary key cannot hold', function (string $key): void {
+        Schema::create('bigint_tenants', function (Blueprint $blueprint): void {
+            $blueprint->integer('id')->primary();
+            $blueprint->integer('number')->unique();
+            $blueprint->timestamps();
+        });
+
+        config(['tenancy.tenant.model' => BigintTenant::class, 'tenancy.tenant.route_key' => 'number']);
+
+        $tenant = BigintTenant::query()->create(['id' => 7, 'number' => 70]);
+
+        // The second lookup also shows that an open transaction still works.
+        expect(DB::transaction(fn (): array => [
+            lookUpRouteKey($key, 'number')[0],
+            lookUpRouteKey('70', 'number')[0],
+        ]))->toBe([null, $tenant->getKey()]);
+    })->with(['nope', '2147483648', '99999999999999999999999']);
+
+    it('throws any other database error', function (): void {
+        // This model has no table here.
+        config(['tenancy.tenant.model' => BigintTenant::class, 'tenancy.tenant.route_key' => 'number']);
+
+        // In a savepoint, so the suite's own transaction survives the error.
+        expect(fn (): mixed => DB::transaction(fn (): array => lookUpRouteKey('acme')))
+            ->toThrow(QueryException::class);
+    });
+
+    it('refuses a value that is not valid UTF-8', function (): void {
+        $tenant = Tenant::query()->create(['slug' => 'acme']);
+
+        expect(lookUpRouteKey("acme\xff"))->toBe([null, 0])
+            ->and(lookUpRouteKey('acme'))->toBe([$tenant->getKey(), 1]);
     });
 
     it('refuses a value that is not a uuid', function (string $key): void {

@@ -14,6 +14,8 @@ use UbayedTanvir\LaravelTenancy\Events\TenantContextChanged;
 use UbayedTanvir\LaravelTenancy\Support\TenantSwitch;
 use UbayedTanvir\LaravelTenancy\TenancyManager;
 
+use function Illuminate\Support\defer;
+
 /**
  * Update the user's landing preference and dispatch a context-change event.
  *

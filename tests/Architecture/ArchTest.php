@@ -9,6 +9,11 @@ arch('no debugging statements ship')
     ->expect(['dd', 'dump', 'ray', 'var_dump', 'var_export'])
     ->not->toBeUsed();
 
+// Swoole and Open Swoole define a global defer(), so Laravel's must be imported.
+arch('the global `defer()` is not used')
+    ->expect('defer')
+    ->not->toBeUsedIn('UbayedTanvir\LaravelTenancy');
+
 arch('strict types everywhere')
     ->expect('UbayedTanvir\LaravelTenancy')
     ->toUseStrictTypes();
