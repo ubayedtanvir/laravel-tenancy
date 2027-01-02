@@ -5,7 +5,9 @@ All notable changes to `laravel-tenancy` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.0.0] - 2027-01-02
+
+The first stable release. Nothing to change when upgrading from 0.11. Breaking changes now only come in a new major version.
 
 ### Changed
 - The README's comparison is checked against Tenancy for Laravel 3.10.1 and Spatie Multitenancy 4.4.0. It now covers PostgreSQL row-level security in Tenancy for Laravel v4, and the session middleware of both packages.
