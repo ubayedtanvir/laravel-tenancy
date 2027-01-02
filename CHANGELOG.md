@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - The README's comparison is checked against Tenancy for Laravel 3.10.1 and Spatie Multitenancy 4.4.0. It now covers PostgreSQL row-level security in Tenancy for Laravel v4, and the session middleware of both packages.
 - The README and Boost files explain how to keep global data apart, how `hasManyThrough()` is scoped, and how `cache:clear` affects apps that reuse tenant keys.
+- The README says that the package is tested on every server Octane supports, and that `Octane::concurrently()` and `Octane::route()` run with no tenant.
+
+### Fixed
+- A tenant key that the column can't hold answers 404 on PostgreSQL instead of 500: a number too large for an `integer` key, text for an integer route key that isn't the primary key, or a tenant header that isn't valid UTF-8.
+- `tenant.record` failed on every request that changed the user's current tenant when PHP had the Swoole or Open Swoole extension, such as with Octane on either. Both define a global `defer()`, and the middleware called that one instead of Laravel's.
 
 ## [0.11.0] - 2027-01-01
 

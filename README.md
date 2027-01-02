@@ -406,6 +406,8 @@ It runs with no tenant on every queue connection, `sync` included.
 Work you leave for later runs as the tenant it was registered under, not the one bound when Laravel gets to it:
 
 ```php
+use function Illuminate\Support\defer;
+
 Tenancy::runFor($team, function () {
     defer(fn () => Report::generate());                  // runs as $team
     SendInvoiceEmail::dispatch($invoice)->afterResponse(); // runs as $team
@@ -414,6 +416,8 @@ Tenancy::runFor($team, function () {
 ```
 
 This covers `defer()`, `app()->terminating()` callbacks and after-response dispatches (jobs and batches), in requests, commands and queued jobs. Work registered with no tenant runs with no tenant. Inside a queue worker, a tenant job's after-response dispatches run straight away, in its tenant, because a worker has no response to wait for.
+
+Import `defer()` as above. The Swoole and Open Swoole extensions have a global `defer()` of their own, which fails in a request.
 
 `runFor()` always starts isolated: inside `Tenancy::crossTenant()`, the callback and the work it leaves for later see only that tenant. Call `crossTenant()` inside the callback if it really needs every tenant.
 
@@ -733,6 +737,8 @@ $this->app->singleton(TenantBilling::class); // leaks one tenant into the next
 ```
 
 The same applies to static properties and to values captured in the constructor of a long-lived service: read `Tenancy::current()` when you need it, not when the object is built. Larastan's `checkOctaneCompatibility` option flags many of these cases.
+
+The package itself is tested under sustained load on every server Octane supports: FrankenPHP, Swoole, Open Swoole and RoadRunner. Closures passed to `Octane::concurrently()` run with no tenant on Swoole and Open Swoole, because they run in a separate task worker. Bind it inside the closure with `Tenancy::runFor()`. Routes added with `Octane::route()` skip middleware, so they have no tenant either.
 
 ### Keep tenant 404s uniform
 

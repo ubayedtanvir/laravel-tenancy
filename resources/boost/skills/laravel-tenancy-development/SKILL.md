@@ -277,7 +277,7 @@ It runs with no tenant on every queue connection, `sync` included.
 
 ### Work that runs later
 
-`defer()`, `app()->terminating()` callbacks and after-response dispatches (jobs and batches) run as the tenant they were registered under, in requests, commands and jobs, including inside `Tenancy::runFor()`. Don't re-fetch or re-bind the tenant inside them.
+`defer()`, `app()->terminating()` callbacks and after-response dispatches (jobs and batches) run as the tenant they were registered under, in requests, commands and jobs, including inside `Tenancy::runFor()`. Don't re-fetch or re-bind the tenant inside them. Import `use function Illuminate\Support\defer;`, because the Swoole and Open Swoole extensions define a global `defer()` of their own.
 
 - `runFor()` starts isolated, even inside `Tenancy::crossTenant()`. Call `crossTenant()` inside the callback when it truly needs every tenant.
 - In a tenant request, `route()` fills the tenant parameter for whichever tenant is bound, including inside `runFor()`.
